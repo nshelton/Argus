@@ -18,7 +18,7 @@ class ForceDirectedLayout {
         this.nodeRadius = options.nodeRadius || 0.2;
         this.sphereColor = options.sphereColor || 0x00ff00;
         this.edgeColor = options.edgeColor || 0xddffdd;
-        this.hoverColor = options.hoverColor || 0xff6600; // Orange hover color
+        this.hoverColor = options.hoverColor || 0xffff00; // Orange hover color
 
         this.isRunning = false;
         this.animationId = null;
@@ -36,13 +36,13 @@ class ForceDirectedLayout {
         this.raycaster = new THREE.Raycaster();
         this.mouse = new THREE.Vector2();
         this.hoveredNode = null;
-        
+
         // Dragging functionality
         this.isDragging = false;
         this.draggedNode = null;
         this.dragPlane = new THREE.Plane();
         this.dragIntersection = new THREE.Vector3();
-        
+
         // Bind methods
         this.onMouseMove = this.onMouseMove.bind(this);
         this.onMouseLeave = this.onMouseLeave.bind(this);
@@ -54,7 +54,7 @@ class ForceDirectedLayout {
 
     setupMouseEvents() {
         if (!this.renderer) return;
-        
+
         const canvas = this.renderer.domElement;
         canvas.addEventListener('mousemove', this.onMouseMove);
         canvas.addEventListener('mouseleave', this.onMouseLeave);
@@ -74,12 +74,12 @@ class ForceDirectedLayout {
         if (this.isDragging && this.draggedNode) {
             // Handle dragging
             this.raycaster.setFromCamera(this.mouse, this.camera);
-            
+
             // Find intersection with drag plane
             if (this.raycaster.ray.intersectPlane(this.dragPlane, this.dragIntersection)) {
                 // Update node position
                 this.draggedNode.object.position.copy(this.dragIntersection);
-                
+
                 // Reset velocity to prevent physics from interfering
                 this.draggedNode.velocity.set(0, 0, 0);
                 this.draggedNode.force.set(0, 0, 0);
@@ -119,12 +119,12 @@ class ForceDirectedLayout {
             if (this.hoveredNode) {
                 this.setNodeHover(this.hoveredNode, false);
             }
-            
+
             // Add hover to new node
             if (newHoveredNode) {
                 this.setNodeHover(newHoveredNode, true);
             }
-            
+
             this.hoveredNode = newHoveredNode;
         }
     }
@@ -140,7 +140,8 @@ class ForceDirectedLayout {
             }
             // Set hover color
             node.geo.material.color.setHex(this.hoverColor);
-            
+            node.textMesh.material.color.setHex(this.hoverColor);
+
             // Highlight connected edges
             this.highlightConnectedEdges(node, true);
         } else {
@@ -148,8 +149,9 @@ class ForceDirectedLayout {
             if (node.originalColor) {
                 node.geo.material.color.setHex(node.originalColor);
                 node.object.scale.setScalar(node.originalScale);
+                node.textMesh.material.color.setHex(node.originalColor);
             }
-            
+
             // Unhighlight connected edges
             this.highlightConnectedEdges(node, false);
         }
@@ -157,10 +159,10 @@ class ForceDirectedLayout {
 
     highlightConnectedEdges(node, highlight) {
         // Find all edges connected to this node
-        const connectedEdges = this.edges.filter(edge => 
+        const connectedEdges = this.edges.filter(edge =>
             edge.source === node || edge.target === node
         );
-        
+
         connectedEdges.forEach(edge => {
             if (highlight) {
                 // Store original edge properties if not already stored
@@ -168,7 +170,7 @@ class ForceDirectedLayout {
                     edge.originalColor = edge.line.material.color.getHex();
                     edge.originalOpacity = edge.line.material.opacity;
                 }
-                
+
                 // Set highlight color and opacity for edge
                 edge.line.material.color.setHex(this.hoverColor);
                 edge.line.material.opacity = 0.8; // Make more opaque when highlighted
@@ -207,12 +209,18 @@ class ForceDirectedLayout {
         const textMesh = new Text();
         textMesh.text = data.id;
         textMesh.fontSize = 0.5;
-        textMesh.color = 0xffffff;
+        textMesh.color = data.color;
         textMesh.anchorX = 'center';
         textMesh.anchorY = 'middle';
-        textMesh.position.set(0,0.2,0);
+        textMesh.position.set(0, 0.2, 0);
         textMesh.scale.setScalar(0.5);
         textMesh.renderOrder = 101;
+        textMesh.strokeColor = 0x000000;
+        textMesh.strokeWidth = 0.01;
+        textMesh.fontWeight = 'bold';
+
+        // Set IBM Plex Mono font
+        textMesh.font = 'IBMPlexMono-Bold.ttf';
 
         textMesh.sync();
 
@@ -285,7 +293,7 @@ class ForceDirectedLayout {
 
         // Add edges
         data.edges.forEach(edgeData => {
-            this.createEdge(edgeData.source, edgeData.target, edgeData.weight || 1 );
+            this.createEdge(edgeData.source, edgeData.target, edgeData.weight || 1);
         });
     }
 
@@ -426,7 +434,7 @@ class ForceDirectedLayout {
 
     start() {
         if (this.isRunning) return;
-        
+
         this.isRunning = true;
 
     }
@@ -460,7 +468,7 @@ class ForceDirectedLayout {
 
     shake() {
         this.nodes.forEach(node => {
-            node.object.position.add(new THREE.Vector3(   
+            node.object.position.add(new THREE.Vector3(
                 (Math.random() - 0.5) * 5,
                 (Math.random() - 0.5) * 5,
                 (Math.random() - 0.5) * 5
@@ -506,7 +514,7 @@ class ForceDirectedLayout {
 
     onMouseDown(event) {
         if (event.button !== 0) return; // Only left mouse button
-        
+
         // Calculate mouse position
         const rect = this.renderer.domElement.getBoundingClientRect();
         this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -522,10 +530,10 @@ class ForceDirectedLayout {
             // Find which node was clicked
             const clickedObject = intersects[0].object;
             this.draggedNode = this.nodes.find(node => node.geo === clickedObject);
-            
+
             if (this.draggedNode) {
                 this.isDragging = true;
-                
+
                 // Store the initial camera state to restore later
                 if (window.threeScene && window.threeScene.controls) {
                     this.storedCameraState = {
@@ -534,15 +542,15 @@ class ForceDirectedLayout {
                         up: this.camera.up.clone()
                     };
                 }
-                
+
                 // Create a plane perpendicular to camera direction for dragging
                 const cameraDirection = new THREE.Vector3();
                 this.camera.getWorldDirection(cameraDirection);
                 this.dragPlane.setFromNormalAndCoplanarPoint(
-                    cameraDirection, 
+                    cameraDirection,
                     this.draggedNode.object.position
                 );
-                
+
                 // Mark node as fixed to prevent physics from moving it
                 this.draggedNode.wasFixed = this.draggedNode.fixed;
                 this.draggedNode.fixed = true;
@@ -553,7 +561,7 @@ class ForceDirectedLayout {
     onMouseUp(event) {
         if (this.isDragging && this.draggedNode) {
             this.isDragging = false;
-            
+
             // Restore camera state to prevent any unwanted movement
             if (this.storedCameraState && window.threeScene && window.threeScene.controls) {
                 this.camera.position.copy(this.storedCameraState.position);
@@ -562,11 +570,11 @@ class ForceDirectedLayout {
                 window.threeScene.controls.update();
                 this.storedCameraState = null;
             }
-            
+
             // Restore original fixed state
             this.draggedNode.fixed = this.draggedNode.wasFixed;
             delete this.draggedNode.wasFixed;
-            
+
             this.draggedNode = null;
         }
     }
