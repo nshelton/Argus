@@ -1,0 +1,25 @@
+{
+  "name": "argus",
+  "version": "1.0.0",
+  "description": "",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/three": "^0.179.0",
+    "chokidar": "^4.0.3",
+    "concurrently": "^9.2.1",
+    "electron": "^37.4.0",
+    "nodemon": "^3.1.10",
+    "three": "^0.179.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.2"
+  }
+}

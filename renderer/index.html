@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Electron Three.js App</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: 'Courier New', monospace;
+            display: flex;
+        }
+        #canvas-container {
+            flex: 1;
+            height: 100vh;
+        }
+        #debug-panel {
+            width: 300px;
+            height: 100vh;
+            background: #1e1e1e;
+            border-left: 2px solid #333;
+            color: #fff;
+            padding: 10px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+        }
+        #debug-panel h3 {
+            margin: 0 0 10px 0;
+            color: #4CAF50;
+            font-size: 14px;
+        }
+        #debug-logs {
+            font-size: 11px;
+            line-height: 1.4;
+            flex: 1;
+            overflow-y: auto;
+        }
+        .log-entry {
+            margin-bottom: 5px;
+            padding: 2px 0;
+        }
+        .log-info { color: #81C784; }
+        .log-warn { color: #FFB74D; }
+        .log-error { color: #E57373; }
+        .log-debug { color: #64B5F6; }
+        .log-timestamp {
+            color: #777;
+            font-size: 10px;
+        }
+        #debug-stats {
+            border-top: 1px solid #333;
+            margin-top: 10px;
+            padding-top: 10px;
+        }
+        .stat-line {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 3px;
+            font-size: 11px;
+        }
+        .stat-label { color: #AAA; }
+        .stat-value { color: #FFF; }
+        #debug-input {
+            border-top: 1px solid #333;
+            padding-top: 10px;
+            display: flex;
+            gap: 5px;
+            flex-shrink: 0;
+        }
+        #debug-input input {
+            flex: 1;
+            padding: 4px 8px;
+            background: #333;
+            border: 1px solid #555;
+            color: #FFF;
+            font-size: 11px;
+            font-family: 'Courier New', monospace;
+        }
+        #debug-input input:focus {
+            outline: none;
+            border-color: #4CAF50;
+        }
+        #debug-input button {
+            padding: 4px 12px;
+            background: #4CAF50;
+            border: none;
+            color: #FFF;
+            font-size: 11px;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+        }
+        #debug-input button:hover {
+            background: #45a049;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="debug-panel">
+        <h3>Debug Panel</h3>
+        <div id="debug-logs"></div>
+        <div id="debug-stats">
+            <h3>Stats</h3>
+            <div id="stats-container"></div>
+        </div>
+        <div id="debug-input">
+            <input type="text" id="debug-text-input" placeholder="Enter command...">
+            <button id="debug-go-button">Go</button>
+        </div>
+    </div>
+    <script src="debugLogger.js"></script>
+    <script src="renderer.js"></script>
+</body>
+</html>
