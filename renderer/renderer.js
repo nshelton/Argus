@@ -110,11 +110,11 @@ class ThreeScene {
         this.logger.info('Physics controls initialized');
 
 
-        // add reference grid lines ans stuff
+        // add reference grid lines and stuff
         const lineMaterial = new THREE.LineBasicMaterial({
             color: 0x333333,
             depthWrite: false,
-            renderOrder: -1
+            renderOrder: -1,
         });
         const lineGeometry = new THREE.BufferGeometry().setFromPoints([
             new THREE.Vector3(-100, 0, 0),

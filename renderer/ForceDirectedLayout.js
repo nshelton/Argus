@@ -9,10 +9,10 @@ class ForceDirectedLayout {
         // Physics parameters
         this.repulsionStrength = options.repulsionStrength || 100;
         this.attractionStrength = options.attractionStrength || 100;
-        this.dampening = options.dampening || 0.98;
-        this.centeringForce = options.centeringForce || 0.0001;
+        this.dampening = options.dampening || 0.99;
+        this.centeringForce = options.centeringForce || 1;
         this.minDistance = options.minDistance || 1;
-        this.maxVelocity = options.maxVelocity || 2;
+        this.maxVelocity = options.maxVelocity || 5;
 
         // Visual parameters
         this.nodeRadius = options.nodeRadius || 0.2;
@@ -22,8 +22,6 @@ class ForceDirectedLayout {
 
         this.isRunning = false;
         this.animationId = null;
-        this.minEnergyThreshold = options.minEnergyThreshold || 0.01;
-        this.energyInjection = options.energyInjection || 0.001;
         this.lastUpdateTime = 0;
 
         // Performance counters
@@ -142,13 +140,46 @@ class ForceDirectedLayout {
             }
             // Set hover color
             node.geo.material.color.setHex(this.hoverColor);
+            
+            // Highlight connected edges
+            this.highlightConnectedEdges(node, true);
         } else {
             // Restore original color
             if (node.originalColor) {
                 node.geo.material.color.setHex(node.originalColor);
                 node.object.scale.setScalar(node.originalScale);
             }
+            
+            // Unhighlight connected edges
+            this.highlightConnectedEdges(node, false);
         }
+    }
+
+    highlightConnectedEdges(node, highlight) {
+        // Find all edges connected to this node
+        const connectedEdges = this.edges.filter(edge => 
+            edge.source === node || edge.target === node
+        );
+        
+        connectedEdges.forEach(edge => {
+            if (highlight) {
+                // Store original edge properties if not already stored
+                if (!edge.originalColor) {
+                    edge.originalColor = edge.line.material.color.getHex();
+                    edge.originalOpacity = edge.line.material.opacity;
+                }
+                
+                // Set highlight color and opacity for edge
+                edge.line.material.color.setHex(this.hoverColor);
+                edge.line.material.opacity = 0.8; // Make more opaque when highlighted
+            } else {
+                // Restore original edge properties
+                if (edge.originalColor !== undefined) {
+                    edge.line.material.color.setHex(edge.originalColor);
+                    edge.line.material.opacity = edge.originalOpacity;
+                }
+            }
+        });
     }
 
     createNode(id, data = {}) {
@@ -224,6 +255,7 @@ class ForceDirectedLayout {
             transparent: true,
             opacity: 0.4,
             renderOrder: 200,
+            linewidth: 10,
         });
 
         const line = new THREE.Line(geometry, material);
@@ -310,10 +342,16 @@ class ForceDirectedLayout {
         });
 
         // 3. CENTERING: Weak force toward origin to prevent drift
+        const centerOfMass = new THREE.Vector3();
+        this.nodes.forEach(node => {
+            centerOfMass.add(node.object.position);
+        });
+        centerOfMass.divideScalar(this.nodes.length);
+
         this.nodes.forEach(node => {
             const centeringForce = new THREE.Vector3()
-                .copy(node.object.position)
-                .multiplyScalar(-this.centeringForce);
+                .sub(centerOfMass)
+                .multiplyScalar(this.centeringForce);
             node.force.add(centeringForce);
         });
 
