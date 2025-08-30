@@ -95,9 +95,9 @@ class DebugLogger {
         const button = document.getElementById('debug-go-button');
         
         const handleInput = () => {
-            const value = input.value.trim();
+            const value = input.value.trim().toLowerCase();
             if (value) {
-                this.info(`Input: "${value}"`);
+                this.processCommand(value);
                 input.value = ''; // Clear the input
             }
         };
@@ -114,6 +114,17 @@ class DebugLogger {
                     handleInput();
                 }
             });
+        }
+    }
+
+    processCommand(command) {
+        this.info(`Command: "${command}"`);
+        
+        // Make commands available to the scene via a global callback
+        if (window.sceneCommandHandler) {
+            window.sceneCommandHandler(command);
+        } else {
+            this.warn('Scene command handler not available');
         }
     }
 }
