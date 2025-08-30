@@ -17,6 +17,13 @@ class ThreeScene {
         
         this.logger = new DebugLogger();
         
+        // Initialize Ollama handler
+        this.ollamaHandler = new OllamaHandler({
+            logger: this.logger,
+            retryInterval: 2000, // 2 seconds
+            maxRetries: 10
+        });
+        
         // Initialize stats
         this.stats = new Stats();
         this.setupStats();
@@ -106,9 +113,8 @@ class ThreeScene {
         this.logger.info('Fog added to scene');
 
         // Initialize controls manager
-        this.controlsManager = new ControlsManager(this.forceLayout, 'debug-panel');
+        this.controlsManager = new ControlsManager(this.forceLayout, 'debug-panel', this.ollamaHandler);
         this.logger.info('Physics controls initialized');
-
 
         // add reference grid lines and stuff
         const lineMaterial = new THREE.LineBasicMaterial({
@@ -210,6 +216,29 @@ class ThreeScene {
         this.forceLayout.addData(shakespeareData);
         this.forceLayout.start();
         this.logger.info(`Loaded ${datasetName} character network`);
+    }
+
+    // Add method to generate nodes from user input
+    async generateNodesFromInput(inputString) {
+        try {
+            const nodes = await this.ollamaHandler.generateGraphNodes(inputString);
+            
+            // // Convert to format your ForceDirectedLayout expects
+            // const graphData = {
+            //     nodes: nodes.map(name => ({ name, id: name })),
+            //     edges: [] // You can add logic to create edges between related concepts
+            // };
+            
+            // // Add to your force layout
+            // this.forceLayout.stop();
+            // this.forceLayout.addData(graphData);
+            // this.forceLayout.start();
+            
+            return nodes;
+        } catch (error) {
+            this.logger.addLogEntry(`Failed to generate nodes: ${error.message}`, 'error');
+            throw error;
+        }
     }
 }
 

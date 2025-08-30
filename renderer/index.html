@@ -39,6 +39,7 @@
             line-height: 1.4;
             flex: 1;
             overflow-y: auto;
+            scrollbar-width: none;
         }
         .log-entry {
             margin-bottom: 5px;
@@ -113,12 +114,20 @@
         }
 
         .control-button {
+            border-radius: 3px;
             padding: 4px 12px;
             background: #555555;
             border: none;
             color: #FFF;
             font-size: 11px;
             cursor: pointer;
+            margin-right: 5px;
+            margin-top: 5px;
+            font-family: 'IBM Plex Mono', monospace;
+        }
+
+        .control-button:hover {
+            background: #45a049;
         }
         
         .control-name {
@@ -166,13 +175,10 @@
         <div id="debug-stats">
             <div id="stats-container"></div>
         </div>
-        <div id="debug-input">
-            <input type="text" id="debug-text-input" placeholder="Enter command...">
-            <button id="debug-go-button">Go</button>
-        </div>
     </div>
     <script src="debugLogger.js"></script>
     <script src="ShakespeareData.js"></script>
+    <script src="OllamaHandler.js"></script>
     <script src="ForceDirectedLayout.js"></script>
     <script src="ControlsManager.js"></script>
     <script src="renderer.js"></script>

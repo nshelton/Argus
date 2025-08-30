@@ -4,8 +4,6 @@ class DebugLogger {
         this.logsContainer = document.getElementById('debug-logs');
         this.statsContainer = document.getElementById('stats-container');
         this.statElements = new Map(); // Track created stat elements
-        
-        this.setupInputHandler();
     }
 
     formatTimestamp() {
@@ -87,44 +85,6 @@ class DebugLogger {
     clear() {
         if (this.logsContainer) {
             this.logsContainer.innerHTML = '';
-        }
-    }
-
-    setupInputHandler() {
-        const input = document.getElementById('debug-text-input');
-        const button = document.getElementById('debug-go-button');
-        
-        const handleInput = () => {
-            const value = input.value.trim().toLowerCase();
-            if (value) {
-                this.processCommand(value);
-                input.value = ''; // Clear the input
-            }
-        };
-
-        // Handle button click
-        if (button) {
-            button.addEventListener('click', handleInput);
-        }
-
-        // Handle Enter key press
-        if (input) {
-            input.addEventListener('keypress', (e) => {
-                if (e.key === 'Enter') {
-                    handleInput();
-                }
-            });
-        }
-    }
-
-    processCommand(command) {
-        this.info(`Command: "${command}"`);
-        
-        // Make commands available to the scene via a global callback
-        if (window.sceneCommandHandler) {
-            window.sceneCommandHandler(command);
-        } else {
-            this.warn('Scene command handler not available');
         }
     }
 }

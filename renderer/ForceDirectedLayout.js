@@ -410,6 +410,9 @@ class ForceDirectedLayout {
     }
 
     update() {
+
+        this.updateLabels();
+
         if (!this.isRunning) return;
         const updateStartTime = performance.now();
         const currentTime = performance.now();
@@ -418,7 +421,6 @@ class ForceDirectedLayout {
 
         this.calculateForces();
         this.updatePositions(deltaTime);
-        this.updateLabels();
 
         const thisDuration = performance.now() - updateStartTime;
         this.performanceStats.totalUpdateTime = 0.9 * this.performanceStats.totalUpdateTime + 0.1 * thisDuration;
@@ -450,9 +452,10 @@ class ForceDirectedLayout {
     clear() {
         // Remove all nodes from scene
         this.nodes.forEach(node => {
-            this.scene.remove(node.mesh);
-            node.mesh.geometry.dispose();
-            node.mesh.material.dispose();
+            this.scene.remove(node.object);
+            node.textMesh.geometry.dispose();
+            node.textMesh.material.dispose();
+            node.textMesh.dispose();
         });
 
         // Remove all edges from scene

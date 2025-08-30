@@ -1,8 +1,10 @@
 class ControlsManager {
-    constructor(forceLayout, containerId) {
+    constructor(forceLayout, containerId, ollamaHandler = null) {
         this.forceLayout = forceLayout;
         this.container = document.getElementById(containerId);
         this.controls = new Map();
+        this.ollamaHandler = ollamaHandler;
+        this.ollamaInputSection = null;
         this.init();
     }
 
@@ -13,6 +15,14 @@ class ControlsManager {
         }
 
         this.createControlsSection();
+    
+        
+        // Set up Ollama controls if handler is provided
+        if (this.ollamaHandler) {
+            this.setupOllamaControls();
+            this.monitorOllamaConnection();
+        }
+
         this.setupPhysicsControls();
     }
 
@@ -35,6 +45,103 @@ class ControlsManager {
         this.controlsContainer = document.getElementById('controls-container');
     }
 
+    setupOllamaControls() {
+        // Create Ollama input section
+        const ollamaSection = document.createElement('div');
+        ollamaSection.id = 'ollama-controls';
+        ollamaSection.className = 'control-group';
+        ollamaSection.style.display = 'none'; // Hidden by default
+        
+        ollamaSection.innerHTML = `
+            <div class="control-label">
+                <span class="control-name">Generate Graph</span>
+                <span class="control-value" id="ollama-status">Disconnected</span>
+            </div>
+            <div style="display: flex; gap: 5px; margin-top: 5px;">
+                <input type="text" 
+                       id="ollama-input" 
+                       placeholder="Enter concept to explore..."
+                       class="ollama-input"
+                       style="flex: 1; padding: 5px; border: 1px solid #555; background: #333; color: #fff; border-radius: 3px; font-family: 'IBM Plex Mono', monospace; font-size: 11px;">
+                <button id="ollama-submit" 
+                        class="control-button"
+                        style="padding: 5px 10px; white-space: nowrap;">
+                    Generate
+                </button>
+            </div>
+        `;
+
+        this.controlsContainer.appendChild(ollamaSection);
+        this.ollamaInputSection = ollamaSection;
+
+        // Set up event handlers
+        const input = document.getElementById('ollama-input');
+        const submitButton = document.getElementById('ollama-submit');
+        
+        const handleSubmit = async () => {
+            const inputValue = input.value.trim();
+            if (!inputValue) return;
+            
+            submitButton.disabled = true;
+            submitButton.innerHTML = 'Generating...';
+            
+            try {
+                // Call the ThreeScene method to generate nodes
+                if (window.threeScene && window.threeScene.generateNodesFromInput) {
+                    await window.threeScene.generateNodesFromInput(inputValue);
+                    input.value = ''; // Clear input on success
+                }
+            } catch (error) {
+                console.error('Error generating nodes:', error);
+            } finally {
+                submitButton.disabled = false;
+                submitButton.innerHTML = 'Generate';
+            }
+        };
+
+        submitButton.addEventListener('click', handleSubmit);
+        
+        // Handle Enter key in input
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleSubmit();
+            }
+        });
+    }
+
+    monitorOllamaConnection() {
+        // Check connection status periodically
+        const checkConnection = () => {
+            if (!this.ollamaHandler || !this.ollamaInputSection) return;
+            
+            const status = this.ollamaHandler.getConnectionStatus();
+            const statusElement = document.getElementById('ollama-status');
+            const inputElement = document.getElementById('ollama-input');
+            const submitButton = document.getElementById('ollama-submit');
+            
+            if (status.connected) {
+                this.ollamaInputSection.style.display = 'block';
+                statusElement.textContent = 'Connected';
+                statusElement.style.color = '#4CAF50';
+                inputElement.disabled = false;
+                submitButton.disabled = false;
+            } else {
+                this.ollamaInputSection.style.display = 'none';
+                statusElement.textContent = `Connecting... (${status.retries}/${status.maxRetries})`;
+                statusElement.style.color = '#ff9800';
+                if (inputElement) inputElement.disabled = true;
+                if (submitButton) submitButton.disabled = true;
+            }
+        };
+
+        // Initial check
+        checkConnection();
+        
+        // Check every 2 seconds
+        this.ollamaConnectionMonitor = setInterval(checkConnection, 2000);
+    }
+
     setupPhysicsControls() {
         // Pause/Resume Button
         const pauseButton = document.createElement('button');
@@ -50,6 +157,13 @@ class ControlsManager {
             }
         };
 
+        const clearButton = document.createElement('button');
+        clearButton.className = 'control-button';
+        clearButton.innerHTML = 'Clear';
+        clearButton.onclick = () => {
+            this.forceLayout.clear();
+        };
+
         const shakeButton = document.createElement('button');
         shakeButton.className = 'control-button';
         shakeButton.innerHTML = 'Shake';
@@ -62,6 +176,7 @@ class ControlsManager {
         buttonContainer.className = 'control-group';
         buttonContainer.appendChild(pauseButton);
         buttonContainer.appendChild(shakeButton);
+        buttonContainer.appendChild(clearButton);
         this.controlsContainer.appendChild(buttonContainer);
         // Repulsion Strength
         this.createSlider('Repulsion', 1, 100, this.forceLayout.repulsionStrength, 1, (value) => {
@@ -136,6 +251,11 @@ class ControlsManager {
     }
 
     destroy() {
+        // Clean up connection monitor
+        if (this.ollamaConnectionMonitor) {
+            clearInterval(this.ollamaConnectionMonitor);
+        }
+        
         // Clean up event listeners and remove controls section
         this.controls.clear();
         const controlsSection = document.getElementById('physics-controls');
