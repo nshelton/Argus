@@ -21,5 +21,9 @@
     "three": "^0.179.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.2"
+  },
+  "dependencies": {
+    "troika-three-text": "^0.52.4",
+    "stats.js": "^0.17.0"
   }
 }

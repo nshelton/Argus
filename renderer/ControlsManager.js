@@ -36,6 +36,33 @@ class ControlsManager {
     }
 
     setupPhysicsControls() {
+        // Pause/Resume Button
+        const pauseButton = document.createElement('button');
+        pauseButton.className = 'control-button';
+        pauseButton.innerHTML = 'Pause';
+        pauseButton.onclick = () => {
+            if (this.forceLayout.isRunning) {
+                this.forceLayout.isRunning = false;
+                pauseButton.innerHTML = 'Resume';
+            } else {
+                this.forceLayout.isRunning = true;
+                pauseButton.innerHTML = 'Pause';
+            }
+        };
+
+        const shakeButton = document.createElement('button');
+        shakeButton.className = 'control-button';
+        shakeButton.innerHTML = 'Shake';
+        shakeButton.onclick = () => {
+            this.forceLayout.shake();
+        };
+        
+
+        const buttonContainer = document.createElement('div');
+        buttonContainer.className = 'control-group';
+        buttonContainer.appendChild(pauseButton);
+        buttonContainer.appendChild(shakeButton);
+        this.controlsContainer.appendChild(buttonContainer);
         // Repulsion Strength
         this.createSlider('Repulsion', 1, 100, this.forceLayout.repulsionStrength, 1, (value) => {
             this.forceLayout.setRepulsionStrength(value);

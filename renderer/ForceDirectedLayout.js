@@ -17,7 +17,7 @@ class ForceDirectedLayout {
         // Visual parameters
         this.nodeRadius = options.nodeRadius || 0.2;
         this.sphereColor = options.sphereColor || 0x00ff00;
-        this.edgeColor = options.edgeColor || 0xaabb00;
+        this.edgeColor = options.edgeColor || 0xddffdd;
         this.hoverColor = options.hoverColor || 0xff6600; // Orange hover color
 
         this.isRunning = false;
@@ -26,14 +26,30 @@ class ForceDirectedLayout {
         this.energyInjection = options.energyInjection || 0.001;
         this.lastUpdateTime = 0;
 
+        // Performance counters
+        this.performanceStats = {
+            forceCalcTime: 0,
+            positionUpdateTime: 0,
+            totalUpdateTime: 0,
+            frameCount: 0
+        };
+
         // Hover functionality
         this.raycaster = new THREE.Raycaster();
         this.mouse = new THREE.Vector2();
         this.hoveredNode = null;
         
+        // Dragging functionality
+        this.isDragging = false;
+        this.draggedNode = null;
+        this.dragPlane = new THREE.Plane();
+        this.dragIntersection = new THREE.Vector3();
+        
         // Bind methods
         this.onMouseMove = this.onMouseMove.bind(this);
         this.onMouseLeave = this.onMouseLeave.bind(this);
+        this.onMouseDown = this.onMouseDown.bind(this);
+        this.onMouseUp = this.onMouseUp.bind(this);
 
         this.setupMouseEvents();
     }
@@ -44,6 +60,9 @@ class ForceDirectedLayout {
         const canvas = this.renderer.domElement;
         canvas.addEventListener('mousemove', this.onMouseMove);
         canvas.addEventListener('mouseleave', this.onMouseLeave);
+        canvas.addEventListener('mousedown', this.onMouseDown);
+        canvas.addEventListener('mouseup', this.onMouseUp);
+        window.addEventListener('mouseup', this.onMouseUp); // Handle mouse up outside canvas
     }
 
     onMouseMove(event) {
@@ -54,7 +73,23 @@ class ForceDirectedLayout {
         this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
         this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
-        this.checkHover();
+        if (this.isDragging && this.draggedNode) {
+            // Handle dragging
+            this.raycaster.setFromCamera(this.mouse, this.camera);
+            
+            // Find intersection with drag plane
+            if (this.raycaster.ray.intersectPlane(this.dragPlane, this.dragIntersection)) {
+                // Update node position
+                this.draggedNode.object.position.copy(this.dragIntersection);
+                
+                // Reset velocity to prevent physics from interfering
+                this.draggedNode.velocity.set(0, 0, 0);
+                this.draggedNode.force.set(0, 0, 0);
+            }
+        } else {
+            // Handle hover when not dragging
+            this.checkHover();
+        }
     }
 
     onMouseLeave() {
@@ -71,13 +106,13 @@ class ForceDirectedLayout {
 
         // Calculate objects intersecting the picking ray
         const intersects = this.raycaster.intersectObjects(
-            this.nodes.map(node => node.mesh)
+            this.nodes.map(node => node.geo)
         );
 
         let newHoveredNode = null;
         if (intersects.length > 0) {
             // Find the node that corresponds to the intersected mesh
-            newHoveredNode = this.nodes.find(node => node.mesh === intersects[0].object);
+            newHoveredNode = this.nodes.find(node => node.geo === intersects[0].object);
         }
 
         // Handle hover state changes
@@ -100,18 +135,18 @@ class ForceDirectedLayout {
         if (isHovered) {
             // Store original color if not already stored
             if (!node.originalColor) {
-                node.originalColor = node.mesh.material.color.getHex();
-                node.originalScale = node.mesh.scale.x;
+                node.originalColor = node.geo.material.color.getHex();
+                node.originalScale = node.object.scale.x;
                 // Scale up node on hover
-                node.mesh.scale.setScalar(node.originalScale * 1.2);
+                node.object.scale.setScalar(node.originalScale * 1.2);
             }
             // Set hover color
-            node.mesh.material.color.setHex(this.hoverColor);
+            node.geo.material.color.setHex(this.hoverColor);
         } else {
             // Restore original color
             if (node.originalColor) {
-                node.mesh.material.color.setHex(node.originalColor);
-                node.mesh.scale.setScalar(node.originalScale);
+                node.geo.material.color.setHex(node.originalColor);
+                node.object.scale.setScalar(node.originalScale);
             }
         }
     }
@@ -122,31 +157,51 @@ class ForceDirectedLayout {
         const material = new THREE.MeshBasicMaterial({
             color: data.color || this.sphereColor,
             transparent: true,
-            opacity: 0.8
+            opacity: 0.8,
+            renderOrder: 100,
+            depthWrite: false
         });
 
+        const nodeObject = new THREE.Object3D();
         const mesh = new THREE.Mesh(geometry, material);
+        nodeObject.add(mesh);
 
         // Random initial position
-        mesh.position.set(
+        nodeObject.position.set(
             (Math.random() - 0.5) * 10,
             (Math.random() - 0.5) * 10,
             (Math.random() - 0.5) * 10
         );
 
+        const textMesh = new Text();
+        textMesh.text = data.id;
+        textMesh.fontSize = 0.5;
+        textMesh.color = 0xffffff;
+        textMesh.anchorX = 'center';
+        textMesh.anchorY = 'middle';
+        textMesh.position.set(0,0.2,0);
+        textMesh.scale.setScalar(0.5);
+        textMesh.renderOrder = 101;
+
+        textMesh.sync();
+
         const node = {
             id: id,
-            mesh: mesh,
+            object: nodeObject,
+            geo: mesh,
+            textMesh: textMesh,
             data: data,
             velocity: new THREE.Vector3(0, 0, 0),
             force: new THREE.Vector3(0, 0, 0),
             mass: data.mass || 1,
-            fixed: data.fixed || false
+            fixed: data.fixed || false,
         };
 
-        this.nodes.push(node);
-        this.scene.add(mesh);
+        nodeObject.add(textMesh);
+        nodeObject.scale.setScalar(data.mass || 1);
 
+        this.scene.add(nodeObject);
+        this.nodes.push(node);
         return node;
     }
 
@@ -167,7 +222,8 @@ class ForceDirectedLayout {
         const material = new THREE.LineBasicMaterial({
             color: this.edgeColor,
             transparent: true,
-            opacity: 0.4
+            opacity: 0.4,
+            renderOrder: 200,
         });
 
         const line = new THREE.Line(geometry, material);
@@ -202,6 +258,8 @@ class ForceDirectedLayout {
     }
 
     calculateForces() {
+        const startTime = performance.now();
+
         // Reset forces
         this.nodes.forEach(node => {
             node.force.set(0, 0, 0);
@@ -216,7 +274,7 @@ class ForceDirectedLayout {
                 const nodeB = this.nodes[j];
 
                 const displacement = new THREE.Vector3()
-                    .subVectors(nodeA.mesh.position, nodeB.mesh.position);
+                    .subVectors(nodeA.object.position, nodeB.object.position);
                 let distance = displacement.length();
 
                 if (distance < this.minDistance) {
@@ -240,7 +298,7 @@ class ForceDirectedLayout {
         // 2. ATTRACTION: Only connected nodes (through edges) attract each other
         this.edges.forEach(edge => {
             const displacement = new THREE.Vector3()
-                .subVectors(edge.target.mesh.position, edge.source.mesh.position);
+                .subVectors(edge.target.object.position, edge.source.object.position);
             const distance = displacement.length();
 
             // Hooke's law: F = k * (distance - restLength)
@@ -254,13 +312,18 @@ class ForceDirectedLayout {
         // 3. CENTERING: Weak force toward origin to prevent drift
         this.nodes.forEach(node => {
             const centeringForce = new THREE.Vector3()
-                .copy(node.mesh.position)
+                .copy(node.object.position)
                 .multiplyScalar(-this.centeringForce);
             node.force.add(centeringForce);
         });
+
+        const thisDuration = performance.now() - startTime;
+        this.performanceStats.forceCalcTime = 0.9 * this.performanceStats.forceCalcTime + 0.1 * thisDuration;
     }
 
     updatePositions(deltaTime) {
+        const startTime = performance.now();
+
         this.nodes.forEach(node => {
             if (node.fixed) return;
 
@@ -277,7 +340,7 @@ class ForceDirectedLayout {
             }
 
             // Update position
-            node.mesh.position.add(node.velocity.clone().multiplyScalar(deltaTime));
+            node.object.position.add(node.velocity.clone().multiplyScalar(deltaTime));
         });
 
         // Update edge line positions
@@ -285,32 +348,47 @@ class ForceDirectedLayout {
             const positions = edge.line.geometry.attributes.position.array;
 
             // Source position
-            positions[0] = edge.source.mesh.position.x;
-            positions[1] = edge.source.mesh.position.y;
-            positions[2] = edge.source.mesh.position.z;
+            positions[0] = edge.source.object.position.x;
+            positions[1] = edge.source.object.position.y;
+            positions[2] = edge.source.object.position.z;
 
             // Target position
-            positions[3] = edge.target.mesh.position.x;
-            positions[4] = edge.target.mesh.position.y;
-            positions[5] = edge.target.mesh.position.z;
+            positions[3] = edge.target.object.position.x;
+            positions[4] = edge.target.object.position.y;
+            positions[5] = edge.target.object.position.z;
 
             edge.line.geometry.attributes.position.needsUpdate = true;
         });
+        const thisDuration = performance.now() - startTime;
+        this.performanceStats.positionUpdateTime = 0.9 * this.performanceStats.positionUpdateTime + 0.1 * thisDuration;
     }
 
     update() {
         if (!this.isRunning) return;
+        const updateStartTime = performance.now();
         const currentTime = performance.now();
         const deltaTime = Math.min((performance.now() - this.lastUpdateTime) / 1000, 0.016); // Cap at 60fps
         this.lastUpdateTime = currentTime;
 
         this.calculateForces();
         this.updatePositions(deltaTime);
+        this.updateLabels();
+
+        const thisDuration = performance.now() - updateStartTime;
+        this.performanceStats.totalUpdateTime = 0.9 * this.performanceStats.totalUpdateTime + 0.1 * thisDuration;
+        this.performanceStats.frameCount++;
+    }
+
+    updateLabels() {
+        this.nodes.forEach(node => {
+            node.textMesh.lookAt(this.camera.position);
+            node.textMesh.up.copy(this.camera.up);
+        });
     }
 
     start() {
         if (this.isRunning) return;
-
+        
         this.isRunning = true;
 
     }
@@ -342,7 +420,15 @@ class ForceDirectedLayout {
         this.edges = [];
     }
 
-
+    shake() {
+        this.nodes.forEach(node => {
+            node.object.position.add(new THREE.Vector3(   
+                (Math.random() - 0.5) * 5,
+                (Math.random() - 0.5) * 5,
+                (Math.random() - 0.5) * 5
+            ));
+        });
+    }
 
     // Parameter setters for real-time control
     setRepulsionStrength(value) {
@@ -370,7 +456,80 @@ class ForceDirectedLayout {
             nodeCount: this.nodes.length,
             edgeCount: this.edges.length,
             isRunning: this.isRunning,
-            totalKineticEnergy: 0
+            totalKineticEnergy: 0,
+            performance: {
+                forceCalcTime: this.performanceStats.forceCalcTime.toFixed(2),
+                positionUpdateTime: this.performanceStats.positionUpdateTime.toFixed(2),
+                totalUpdateTime: this.performanceStats.totalUpdateTime.toFixed(2),
+                frameCount: this.performanceStats.frameCount
+            }
         };
+    }
+
+    onMouseDown(event) {
+        if (event.button !== 0) return; // Only left mouse button
+        
+        // Calculate mouse position
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+        // Check if we're clicking on a node
+        this.raycaster.setFromCamera(this.mouse, this.camera);
+        const intersects = this.raycaster.intersectObjects(
+            this.nodes.map(node => node.geo)
+        );
+
+        if (intersects.length > 0) {
+            // Find which node was clicked
+            const clickedObject = intersects[0].object;
+            this.draggedNode = this.nodes.find(node => node.geo === clickedObject);
+            
+            if (this.draggedNode) {
+                this.isDragging = true;
+                
+                // Store the initial camera state to restore later
+                if (window.threeScene && window.threeScene.controls) {
+                    this.storedCameraState = {
+                        position: this.camera.position.clone(),
+                        target: window.threeScene.controls.target.clone(),
+                        up: this.camera.up.clone()
+                    };
+                }
+                
+                // Create a plane perpendicular to camera direction for dragging
+                const cameraDirection = new THREE.Vector3();
+                this.camera.getWorldDirection(cameraDirection);
+                this.dragPlane.setFromNormalAndCoplanarPoint(
+                    cameraDirection, 
+                    this.draggedNode.object.position
+                );
+                
+                // Mark node as fixed to prevent physics from moving it
+                this.draggedNode.wasFixed = this.draggedNode.fixed;
+                this.draggedNode.fixed = true;
+            }
+        }
+    }
+
+    onMouseUp(event) {
+        if (this.isDragging && this.draggedNode) {
+            this.isDragging = false;
+            
+            // Restore camera state to prevent any unwanted movement
+            if (this.storedCameraState && window.threeScene && window.threeScene.controls) {
+                this.camera.position.copy(this.storedCameraState.position);
+                this.camera.up.copy(this.storedCameraState.up);
+                window.threeScene.controls.target.copy(this.storedCameraState.target);
+                window.threeScene.controls.update();
+                this.storedCameraState = null;
+            }
+            
+            // Restore original fixed state
+            this.draggedNode.fixed = this.draggedNode.wasFixed;
+            delete this.draggedNode.wasFixed;
+            
+            this.draggedNode = null;
+        }
     }
 }
