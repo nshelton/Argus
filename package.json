@@ -23,6 +23,7 @@
     "typescript": "^5.9.2"
   },
   "dependencies": {
+    "ollama": "^0.5.17",
     "stats.js": "^0.17.0",
     "troika-three-text": "^0.52.4",
     "zod": "^3.25.76",

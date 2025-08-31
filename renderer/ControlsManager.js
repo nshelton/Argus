@@ -170,12 +170,28 @@ class ControlsManager {
         shakeButton.onclick = () => {
             this.forceLayout.shake();
         };
+
+        // 2D Mode Toggle Button
+        const mode2DButton = document.createElement('button');
+        mode2DButton.className = 'control-button';
+        mode2DButton.innerHTML = this.forceLayout.is2D() ? '3D Mode' : '2D Mode';
+        mode2DButton.onclick = () => {
+            const current2DMode = this.forceLayout.is2D();
+            this.forceLayout.set2DMode(!current2DMode);
+            mode2DButton.innerHTML = this.forceLayout.is2D() ? '3D Mode' : '2D Mode';
+            
+            // Optional: Add visual feedback
+            mode2DButton.style.backgroundColor = this.forceLayout.is2D() ? '#4CAF50' : '';
+        };
         
+        // Set initial button appearance
+        mode2DButton.style.backgroundColor = this.forceLayout.is2D() ? '#4CAF50' : '';
 
         const buttonContainer = document.createElement('div');
         buttonContainer.className = 'control-group';
         buttonContainer.appendChild(pauseButton);
         buttonContainer.appendChild(shakeButton);
+        buttonContainer.appendChild(mode2DButton);
         buttonContainer.appendChild(clearButton);
         this.controlsContainer.appendChild(buttonContainer);
         // Repulsion Strength

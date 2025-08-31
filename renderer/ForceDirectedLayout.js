@@ -1,4 +1,5 @@
 const { Text } = require('troika-three-text');
+
 class ForceDirectedLayout {
     constructor(scene, camera, renderer, options = {}) {
         this.scene = scene;
@@ -9,17 +10,22 @@ class ForceDirectedLayout {
 
         // Physics parameters
         this.repulsionStrength = options.repulsionStrength || 100;
-        this.attractionStrength = options.attractionStrength || 100;
+        this.attractionStrength = options.attractionStrength || 20;
         this.dampening = options.dampening || 0.99;
         this.centeringForce = options.centeringForce || 1;
         this.minDistance = options.minDistance || 1;
-        this.maxVelocity = options.maxVelocity || 5;
+        this.maxVelocity = options.maxVelocity || 4;
 
         // Visual parameters
         this.nodeRadius = options.nodeRadius || 0.2;
         this.sphereColor = options.sphereColor || 0x00ff00;
         this.edgeColor = options.edgeColor || 0xddffdd;
         this.hoverColor = options.hoverColor || 0xffff00; // Orange hover color
+
+        // 2D/3D mode
+        this.is2DMode = options.is2DMode || false;
+
+        this.numberofObjects = 0;
 
         this.isRunning = false;
         this.animationId = null;
@@ -294,6 +300,7 @@ class ForceDirectedLayout {
 
         this.edges.push(edge);
         this.scene.add(line);
+        this.numberofObjects +=1
 
         return edge;
     }
@@ -385,24 +392,27 @@ class ForceDirectedLayout {
 
     updatePositions(deltaTime) {
         const startTime = performance.now();
-
         this.nodes.forEach(node => {
-            if (node.fixed) return;
-
-            // Apply force to velocity
-            const acceleration = node.force.clone().divideScalar(node.mass);
-            node.velocity.add(acceleration.multiplyScalar(deltaTime));
-
-            // Apply dampening
+            // Apply damping
             node.velocity.multiplyScalar(this.dampening);
 
-            // Limit velocity
+            // Apply force
+            node.velocity.add(node.force.clone().multiplyScalar(deltaTime));
+
+            // Limit maximum velocity
             if (node.velocity.length() > this.maxVelocity) {
                 node.velocity.normalize().multiplyScalar(this.maxVelocity);
             }
 
             // Update position
             node.object.position.add(node.velocity.clone().multiplyScalar(deltaTime));
+
+            // If in 2D mode, constrain Z coordinate to 0
+            if (this.is2DMode) {
+                node.object.position.y = 0;
+                node.velocity.y = 0;
+                node.force.y = 0;
+            }
         });
 
         // Update edge line positions
@@ -486,11 +496,12 @@ class ForceDirectedLayout {
 
     shake() {
         this.nodes.forEach(node => {
-            node.object.position.add(new THREE.Vector3(
+            const shakeVector = new THREE.Vector3(
                 (Math.random() - 0.5) * 5,
                 (Math.random() - 0.5) * 5,
-                (Math.random() - 0.5) * 5
-            ));
+                this.is2DMode ? 0 : (Math.random() - 0.5) * 5
+            );
+            node.object.position.add(shakeVector);
         });
     }
 
@@ -595,5 +606,24 @@ class ForceDirectedLayout {
 
             this.draggedNode = null;
         }
+    }
+
+    // Add method to toggle 2D mode
+    set2DMode(enabled) {
+        this.is2DMode = enabled;
+        
+        if (enabled) {
+            // When switching to 2D mode, flatten all nodes to Z=0
+            this.nodes.forEach(node => {
+                node.object.position.y = 0;
+                node.velocity.y = 0;
+                node.force.y = 0;
+            });
+        }
+    }
+
+    // Get current mode
+    is2D() {
+        return this.is2DMode;
     }
 }

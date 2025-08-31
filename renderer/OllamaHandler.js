@@ -25,8 +25,11 @@ class OllamaHandler {
         this.zodToJsonSchema = null;
         this.zodInitialized = false;
         
-        // Initialize Zod synchronously since we're using CommonJS
-        this.initializeZod();
+        // Ollama client
+        this.ollama = null;
+        
+        // Initialize libraries
+        this.initializeLibraries();
         
         // Initialize connection check
         this.checkConnection();
@@ -43,11 +46,17 @@ class OllamaHandler {
         }
     }
 
-    initializeZod() {
+    initializeLibraries() {
         try {
-            this.log('Initializing Zod...', 'info');
+            this.log('Initializing libraries...', 'info');
             
-            // Use CommonJS require instead of dynamic import
+            // Initialize Ollama client
+            const { Ollama } = require('ollama');
+            this.ollama = new Ollama({ 
+                host: this.baseUrl 
+            });
+            
+            // Initialize Zod
             const { z } = require('zod');
             const { zodToJsonSchema } = require('zod-to-json-schema');
             
@@ -55,48 +64,34 @@ class OllamaHandler {
             this.zodToJsonSchema = zodToJsonSchema;
             this.zodInitialized = true;
             
-            this.log('Zod initialized successfully', 'info');
+            this.log('Libraries initialized successfully', 'info');
         } catch (error) {
-            this.log(`Failed to initialize Zod: ${error.message}`, 'error');
-            this.log('Make sure to install zod and zod-to-json-schema: npm install zod zod-to-json-schema', 'info');
-        }
-    }
-
-    async ensureZodReady() {
-        if (this.zodInitialized) {
-            return;
-        }
-        
-        if (!this.zodInitialized) {
-            this.initializeZod();
-        }
-        
-        if (!this.zodInitialized) {
-            throw new Error('Failed to initialize Zod');
+            this.log(`Failed to initialize libraries: ${error.message}`, 'error');
+            this.log('Make sure to install: npm install ollama zod zod-to-json-schema', 'info');
         }
     }
 
     async checkConnection() {
         try {
-            const response = await this.makeRequest('/api/tags', 'GET');
-            if (response.ok) {
-                const responseData = await response.json();
-                const models = responseData.models;
-                var modelNames = [];
-                for (const model of models) {
-                    modelNames.push(model.name);
-                }
-                if (this.logger) {
-                    this.logger.info('Connected to Ollama successfully');
-                    this.logger.info(`Available models:\n  - ${modelNames.join('\n  - ')}`);
-                }
-                this.isConnected = true;
-                this.currentRetries = 0;
-                this.log('Connected to Ollama successfully', 'info');
-                return true;
-            } else {
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            if (!this.ollama) {
+                throw new Error('Ollama client not initialized');
             }
+
+            // Use ollama.list() to check connection and get available models
+            const response = await this.ollama.list();
+            const models = response.models || [];
+            const modelNames = models.map(model => model.name);
+            
+            if (this.logger) {
+                this.logger.info('Connected to Ollama successfully');
+                this.logger.info(`Available models:\n  - ${modelNames.join('\n  - ')}`);
+            }
+            
+            this.isConnected = true;
+            this.currentRetries = 0;
+            this.log('Connected to Ollama successfully', 'info');
+            return true;
+            
         } catch (error) {
             this.isConnected = false;
             this.currentRetries++;
@@ -127,113 +122,89 @@ class OllamaHandler {
         }
     }
 
-    async makeRequest(endpoint, method = 'GET', body = null) {
-        const url = `${this.baseUrl}${endpoint}`;
-        
-        const options = {
-            method: method,
-            headers: {
-                'Content-Type': 'application/json',
-            }
-        };
-        
-        if (body) {
-            options.body = JSON.stringify(body);
-        }
-
-        return fetch(url, options);
-    }
-
-    // Define schemas for graph node generation
+    // Create schema for structured graph generation
     createGraphNodeSchema() {
         if (!this.zodInitialized || !this.z) {
             throw new Error('Zod not initialized. Please check that zod and zod-to-json-schema are installed.');
         }
 
-        const NodeSchema = this.z.object({
-            id: this.z.string().describe('Unique identifier for the node'),
-            label: this.z.string().describe('Display label for the node'),
-            type: this.z.string().describe('Type of node (character, location, concept, etc.)'),
-            description: this.z.string().optional().describe('Optional description of the node'),
-            properties: this.z.record(this.z.any()).optional().describe('Additional properties')
-        });
-
-        const EdgeSchema = this.z.object({
-            source: this.z.string().describe('Source node ID'),
-            target: this.z.string().describe('Target node ID'),
-            label: this.z.string().optional().describe('Relationship label'),
-            weight: this.z.number().min(0).max(1).default(0.5).describe('Edge weight for layout')
+        const ConceptSchema = this.z.object({
+            name: this.z.string().describe('Canonical short name of the concept'),
+            // type: this.z.enum(['Person', 'Place', 'Organization', 'Theory', 'Method', 'Tool', 'Dataset', 'Metric', 'Event', 'Concept', 'Other']).describe('Type of concept'),
+            why: this.z.string().max(100).describe('Brief explanation (≤ 15 words)'),
+            confidence: this.z.number().min(0).max(1).describe('Confidence level from 0 to 1')
         });
 
         const GraphDataSchema = this.z.object({
-            nodes: this.z.array(NodeSchema).describe('Array of graph nodes'),
-            edges: this.z.array(EdgeSchema).describe('Array of graph edges')
+            topic: this.z.string().describe('The main topic being explored'),
+            concepts: this.z.array(ConceptSchema).max(10).describe('Array of related concepts')
         });
 
         return GraphDataSchema;
     }
 
-    async generateGraphNodes(inputString, model = 'llama3.2') {
+    async generateGraphNodes(inputString, model = 'gemma3:1b') {
         if (!this.isConnected) {
             throw new Error('Not connected to Ollama');
         }
 
-        if (!this.zodInitialized) {
-            throw new Error('Zod not initialized. Please check that zod and zod-to-json-schema are installed.');
+        if (!this.zodInitialized || !this.ollama) {
+            throw new Error('Libraries not initialized. Please check that ollama and zod are installed.');
         }
 
         this.log(`Generating graph nodes for "${inputString}" with model ${model}`, 'info');
 
         try {
-            // Create the schema
+            // Create the schema for structured output
             const GraphDataSchema = this.createGraphNodeSchema();
             const jsonSchema = this.zodToJsonSchema(GraphDataSchema);
 
-            // Prepare the prompt
-            const messages = [{
-                role: 'user',
-                content: `Analyze the following text and extract entities and relationships to create a knowledge graph. 
-                
-Text: "${inputString}"
+            const prompt = `System: You are a careful ontology builder. You list only well-known concepts and abstain when unsure.
 
-Please identify:
-- Key entities (people, places, concepts, objects)
-- Relationships between these entities
-- Return the data as a structured graph with nodes and edges in JSON format.
+Topic: ${inputString}
 
-Make sure each node has a unique ID and descriptive label. Edges should connect related nodes with appropriate relationship labels.`
-            }];
+Return up to 10 related concepts with:
+• name (canonical short name)
+• why (≤ 15 words)
+• confidence (0–1)
 
-            // Make the request to Ollama
-            const requestBody = {
+Rules: No duplicates. No obscure trivia. If unsure, omit.a
+
+Output must be valid JSON matching the required schema.`;
+
+            // Start timing the request
+            const requestStartTime = performance.now();
+
+            // Use ollama.generate with format for structured output
+            const response = await this.ollama.generate({
                 model: model,
-                messages: messages,
+                prompt: prompt,
                 format: jsonSchema,
                 stream: false,
                 options: {
-                    temperature: 0.3 // Slightly more deterministic for structured output
+                    temperature: 0.1
                 }
-            };
+            });
 
-            const response = await this.makeRequest('/api/chat', 'POST', requestBody);
+            // Calculate request duration
+            const requestEndTime = performance.now();
+            const requestDuration = (requestEndTime - requestStartTime)/1000;
             
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-            }
+            this.log(`Request completed in ${requestDuration.toFixed(2)}s`, 'debug');
 
-            const responseData = await response.json();
-            
             // Parse and validate the response
             try {
-                const parsedContent = JSON.parse(responseData.message.content);
+                const parsedContent = JSON.parse(response.response);
                 const validatedGraphData = GraphDataSchema.parse(parsedContent);
                 
-                this.log(`Successfully generated ${validatedGraphData.nodes.length} nodes and ${validatedGraphData.edges.length} edges`, 'info');
-                return validatedGraphData;
+                this.log(`Successfully generated ${validatedGraphData.concepts.length} concepts for topic: ${validatedGraphData.topic}`, 'info');
                 
+                console.log(validatedGraphData);
+                return validatedGraphData;
+
             } catch (parseError) {
                 this.log(`Failed to parse or validate response: ${parseError.message}`, 'error');
-                this.log(`Raw response: ${responseData.message.content}`, 'debug');
+                this.log(`Raw response: ${response.response}`, 'debug');
                 throw new Error(`Generated invalid response: ${parseError.message}`);
             }
 
@@ -243,14 +214,14 @@ Make sure each node has a unique ID and descriptive label. Edges should connect 
         }
     }
 
-    // Alternative method for custom schemas
-    async generateWithCustomSchema(inputString, schema, prompt, model = 'llama3.2') {
+    // Method for custom schemas with the chat API
+    async generateWithCustomSchema(inputString, schema, prompt, model = 'gemma2:2b') {
         if (!this.isConnected) {
             throw new Error('Not connected to Ollama');
         }
 
-        if (!this.zodInitialized) {
-            throw new Error('Zod not initialized');
+        if (!this.zodInitialized || !this.ollama) {
+            throw new Error('Libraries not initialized');
         }
 
         try {
@@ -261,7 +232,7 @@ Make sure each node has a unique ID and descriptive label. Edges should connect 
                 content: prompt || inputString
             }];
 
-            const requestBody = {
+            const response = await this.ollama.chat({
                 model: model,
                 messages: messages,
                 format: jsonSchema,
@@ -269,16 +240,9 @@ Make sure each node has a unique ID and descriptive label. Edges should connect 
                 options: {
                     temperature: 0.1
                 }
-            };
+            });
 
-            const response = await this.makeRequest('/api/chat', 'POST', requestBody);
-            
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-            }
-
-            const responseData = await response.json();
-            const parsedContent = JSON.parse(responseData.message.content);
+            const parsedContent = JSON.parse(response.message.content);
             const validatedData = schema.parse(parsedContent);
             
             return validatedData;
@@ -289,24 +253,23 @@ Make sure each node has a unique ID and descriptive label. Edges should connect 
         }
     }
 
-    // Check if Zod is ready for use
+    // Check if libraries are ready for use
     isZodReady() {
         return this.zodInitialized;
     }
 
+    isOllamaReady() {
+        return this.ollama !== null;
+    }
+
     async getAvailableModels() {
-        if (!this.isConnected) {
+        if (!this.isConnected || !this.ollama) {
             throw new Error('Not connected to Ollama');
         }
 
         try {
-            const response = await this.makeRequest('/api/tags', 'GET');
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-            }
-            
-            const data = await response.json();
-            return data.models || [];
+            const response = await this.ollama.list();
+            return response.models || [];
         } catch (error) {
             this.log(`Error fetching models: ${error.message}`, 'error');
             throw error;
@@ -320,7 +283,8 @@ Make sure each node has a unique ID and descriptive label. Edges should connect 
             port: this.port,
             retries: this.currentRetries,
             maxRetries: this.maxRetries,
-            zodReady: this.zodInitialized
+            zodReady: this.zodInitialized,
+            ollamaReady: this.ollama !== null
         };
     }
 
