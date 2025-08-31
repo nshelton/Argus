@@ -31,19 +31,14 @@
         }
         #debug-panel h3 {
             margin: 0 0 10px 0;
-            color: #4CAF50;
+            color: #ffcc00;
             font-size: 14px;
         }
         #debug-logs {
             font-size: 11px;
-            line-height: 1.4;
             flex: 1;
             overflow-y: auto;
             scrollbar-width: none;
-        }
-        .log-entry {
-            margin-bottom: 5px;
-            padding: 2px 0;
         }
         .log-info { color: #81C784; }
         .log-warn { color: #FFB74D; }
@@ -83,24 +78,23 @@
         }
         #debug-input input:focus {
             outline: none;
-            border-color: #4CAF50;
+            border-color: #ffcc00;
         }
         #debug-input button {
             padding: 4px 12px;
-            background: #4CAF50;
+            background: #ffcc00;
             border: none;
             color: #FFF;
             font-size: 11px;
             cursor: pointer;
         }
         #debug-input button:hover {
-            background: #45a049;
+            background: #ffcc00;
         }
         
         /* Physics Controls Styles */
         #physics-controls {
             border-top: 1px solid #333;
-            margin-top: 10px;
         }
         
         .control-group {
@@ -108,6 +102,7 @@
         }
         
         .control-label {
+            margin:0;
             display: flex;
             justify-content: space-between;
             font-size: 11px;
@@ -116,7 +111,7 @@
         .control-button {
             border-radius: 3px;
             padding: 4px 12px;
-            background: #555555;
+            background: #333;
             border: none;
             color: #FFF;
             font-size: 11px;
@@ -127,7 +122,7 @@
         }
 
         .control-button:hover {
-            background: #45a049;
+            background: #ffcc00;
         }
         
         .control-name {
@@ -135,7 +130,7 @@
         }
         
         .control-value {
-            color: #4CAF50;
+            color: #ffcc00;
             font-weight: bold;
         }
         
@@ -153,7 +148,7 @@
             appearance: none;
             width: 12px;
             height: 12px;
-            background: #4CAF50;
+            background: #ffcc00;
             cursor: pointer;
             border-radius: 50%;
         }
@@ -161,7 +156,7 @@
         .control-slider::-moz-range-thumb {
             width: 12px;
             height: 12px;
-            background: #4CAF50;
+            background: #ffcc00;
             cursor: pointer;
             border-radius: 50%;
             border: none;

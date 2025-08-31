@@ -1,6 +1,5 @@
 const THREE = require('three');
 const { TrackballControls } = require('three/examples/jsm/controls/TrackballControls.js');
-const { Text } = require('troika-three-text');
 const Stats = require('stats.js');
 
 class ThreeScene {

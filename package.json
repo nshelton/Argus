@@ -23,7 +23,9 @@
     "typescript": "^5.9.2"
   },
   "dependencies": {
+    "stats.js": "^0.17.0",
     "troika-three-text": "^0.52.4",
-    "stats.js": "^0.17.0"
+    "zod": "^3.25.76",
+    "zod-to-json-schema": "^3.24.6"
   }
 }

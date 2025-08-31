@@ -1,3 +1,4 @@
+const { Text } = require('troika-three-text');
 class ForceDirectedLayout {
     constructor(scene, camera, renderer, options = {}) {
         this.scene = scene;
@@ -130,17 +131,18 @@ class ForceDirectedLayout {
     }
 
     setNodeHover(node, isHovered) {
-        if (isHovered) {
+            if (isHovered) {
             // Store original color if not already stored
             if (!node.originalColor) {
-                node.originalColor = node.geo.material.color.getHex();
                 node.originalScale = node.object.scale.x;
+                node.originalColor = node.geo.material.color.getHex();
                 // Scale up node on hover
-                node.object.scale.setScalar(node.originalScale * 1.2);
             }
+            node.object.scale.setScalar(node.originalScale * 1.2);
+
             // Set hover color
-            node.geo.material.color.setHex(this.hoverColor);
-            node.textMesh.material.color.setHex(this.hoverColor);
+            node.geo.material.color.setHex(this.makeBrighter(node.originalColor));
+            node.textMesh.color = this.makeBrighter(node.originalColor);
 
             // Highlight connected edges
             this.highlightConnectedEdges(node, true);
@@ -148,8 +150,10 @@ class ForceDirectedLayout {
             // Restore original color
             if (node.originalColor) {
                 node.geo.material.color.setHex(node.originalColor);
+                node.textMesh.color = node.originalColor;
+
                 node.object.scale.setScalar(node.originalScale);
-                node.textMesh.material.color.setHex(node.originalColor);
+
             }
 
             // Unhighlight connected edges
@@ -172,7 +176,7 @@ class ForceDirectedLayout {
                 }
 
                 // Set highlight color and opacity for edge
-                edge.line.material.color.setHex(this.hoverColor);
+                edge.line.material.color.setHex(this.makeBrighter(this.originalColor));
                 edge.line.material.opacity = 0.8; // Make more opaque when highlighted
             } else {
                 // Restore original edge properties
@@ -182,6 +186,21 @@ class ForceDirectedLayout {
                 }
             }
         });
+    }
+
+    makeBrighter(color) {
+        // Get RGB components
+        const r = (color >> 16) & 0xff;
+        const g = (color >> 8) & 0xff;
+        const b = color & 0xff;
+
+        // Mix with white (0xffffff)
+        const mixedR = Math.floor((r + 255) / 2);
+        const mixedG = Math.floor((g + 255) / 2); 
+        const mixedB = Math.floor((b + 255) / 2);
+
+        // Recombine into hex
+        return (mixedR << 16) | (mixedG << 8) | mixedB;
     }
 
     createNode(id, data = {}) {
@@ -212,15 +231,12 @@ class ForceDirectedLayout {
         textMesh.color = data.color;
         textMesh.anchorX = 'center';
         textMesh.anchorY = 'middle';
-        textMesh.position.set(0, 0.2, 0);
         textMesh.scale.setScalar(0.5);
-        textMesh.renderOrder = 101;
-        textMesh.strokeColor = 0x000000;
-        textMesh.strokeWidth = 0.01;
-        textMesh.fontWeight = 'bold';
+        textMesh.renderOrder = 300;
+        textMesh.outlineWidth = 0.03;
 
         // Set IBM Plex Mono font
-        textMesh.font = 'IBMPlexMono-Bold.ttf';
+        textMesh.font = 'IBMPlexMono-Regular.ttf';
 
         textMesh.sync();
 
@@ -454,7 +470,6 @@ class ForceDirectedLayout {
         this.nodes.forEach(node => {
             this.scene.remove(node.object);
             node.textMesh.geometry.dispose();
-            node.textMesh.material.dispose();
             node.textMesh.dispose();
         });
 
