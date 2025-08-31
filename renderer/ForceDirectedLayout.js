@@ -1,12 +1,15 @@
 const { Text } = require('troika-three-text');
 
 class ForceDirectedLayout {
-    constructor(scene, camera, renderer, options = {}) {
+    constructor(scene, camera, renderer, graphModel, options = {}) {
         this.scene = scene;
         this.camera = camera;
         this.renderer = renderer;
-        this.nodes = [];
-        this.edges = [];
+        this.graphModel = graphModel; // Reference to the GraphModel
+        
+        // Internal visual representations (separate from model data)
+        this.visualNodes = new Map(); // modelNodeId -> visualNode
+        this.visualEdges = new Map(); // modelEdgeId -> visualEdge
 
         // Physics parameters
         this.repulsionStrength = options.repulsionStrength || 100;
@@ -20,12 +23,10 @@ class ForceDirectedLayout {
         this.nodeRadius = options.nodeRadius || 0.2;
         this.sphereColor = options.sphereColor || 0x00ff00;
         this.edgeColor = options.edgeColor || 0xddffdd;
-        this.hoverColor = options.hoverColor || 0xffff00; // Orange hover color
+        this.hoverColor = options.hoverColor || 0xffff00;
 
         // 2D/3D mode
         this.is2DMode = options.is2DMode || false;
-
-        this.numberofObjects = 0;
 
         this.isRunning = false;
         this.animationId = null;
@@ -56,164 +57,103 @@ class ForceDirectedLayout {
         this.onMouseDown = this.onMouseDown.bind(this);
         this.onMouseUp = this.onMouseUp.bind(this);
 
+        // Bind GraphModel event handlers
+        this.onNodeAdded = this.onNodeAdded.bind(this);
+        this.onNodeRemoved = this.onNodeRemoved.bind(this);
+        this.onNodeUpdated = this.onNodeUpdated.bind(this);
+        this.onEdgeAdded = this.onEdgeAdded.bind(this);
+        this.onEdgeRemoved = this.onEdgeRemoved.bind(this);
+        this.onEdgeUpdated = this.onEdgeUpdated.bind(this);
+        this.onGraphCleared = this.onGraphCleared.bind(this);
+        this.onGraphLoaded = this.onGraphLoaded.bind(this);
+
         this.setupMouseEvents();
+        this.setupGraphModelListeners();
+        
+        // Initialize with existing graph data
+        this.syncWithGraphModel();
     }
 
-    setupMouseEvents() {
-        if (!this.renderer) return;
+    setupGraphModelListeners() {
+        if (!this.graphModel) return;
 
-        const canvas = this.renderer.domElement;
-        canvas.addEventListener('mousemove', this.onMouseMove);
-        canvas.addEventListener('mouseleave', this.onMouseLeave);
-        canvas.addEventListener('mousedown', this.onMouseDown);
-        canvas.addEventListener('mouseup', this.onMouseUp);
-        window.addEventListener('mouseup', this.onMouseUp); // Handle mouse up outside canvas
+        // Listen to all GraphModel events
+        this.graphModel.addEventListener(this.graphModel.eventTypes.NODE_ADDED, this.onNodeAdded);
+        this.graphModel.addEventListener(this.graphModel.eventTypes.NODE_REMOVED, this.onNodeRemoved);
+        this.graphModel.addEventListener(this.graphModel.eventTypes.NODE_UPDATED, this.onNodeUpdated);
+        this.graphModel.addEventListener(this.graphModel.eventTypes.EDGE_ADDED, this.onEdgeAdded);
+        this.graphModel.addEventListener(this.graphModel.eventTypes.EDGE_REMOVED, this.onEdgeRemoved);
+        this.graphModel.addEventListener(this.graphModel.eventTypes.EDGE_UPDATED, this.onEdgeUpdated);
+        this.graphModel.addEventListener(this.graphModel.eventTypes.GRAPH_CLEARED, this.onGraphCleared);
+        this.graphModel.addEventListener(this.graphModel.eventTypes.GRAPH_LOADED, this.onGraphLoaded);
     }
 
-    onMouseMove(event) {
-        if (!this.camera || !this.renderer) return;
-
-        // Calculate mouse position in normalized device coordinates
-        const rect = this.renderer.domElement.getBoundingClientRect();
-        this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-        this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-        if (this.isDragging && this.draggedNode) {
-            // Handle dragging
-            this.raycaster.setFromCamera(this.mouse, this.camera);
-
-            // Find intersection with drag plane
-            if (this.raycaster.ray.intersectPlane(this.dragPlane, this.dragIntersection)) {
-                // Update node position
-                this.draggedNode.object.position.copy(this.dragIntersection);
-
-                // Reset velocity to prevent physics from interfering
-                this.draggedNode.velocity.set(0, 0, 0);
-                this.draggedNode.force.set(0, 0, 0);
-            }
-        } else {
-            // Handle hover when not dragging
-            this.checkHover();
-        }
+    // GraphModel event handlers
+    onNodeAdded(event) {
+        const { node } = event;
+        this.createVisualNode(node);
     }
 
-    onMouseLeave() {
-        // Reset hover when mouse leaves canvas
-        if (this.hoveredNode) {
-            this.setNodeHover(this.hoveredNode, false);
-            this.hoveredNode = null;
-        }
+    onNodeRemoved(event) {
+        const { nodeId } = event;
+        this.removeVisualNode(nodeId);
     }
 
-    checkHover() {
-        // Update the picking ray with the camera and mouse position
-        this.raycaster.setFromCamera(this.mouse, this.camera);
-
-        // Calculate objects intersecting the picking ray
-        const intersects = this.raycaster.intersectObjects(
-            this.nodes.map(node => node.geo)
-        );
-
-        let newHoveredNode = null;
-        if (intersects.length > 0) {
-            // Find the node that corresponds to the intersected mesh
-            newHoveredNode = this.nodes.find(node => node.geo === intersects[0].object);
-        }
-
-        // Handle hover state changes
-        if (newHoveredNode !== this.hoveredNode) {
-            // Remove hover from previous node
-            if (this.hoveredNode) {
-                this.setNodeHover(this.hoveredNode, false);
-            }
-
-            // Add hover to new node
-            if (newHoveredNode) {
-                this.setNodeHover(newHoveredNode, true);
-            }
-
-            this.hoveredNode = newHoveredNode;
-        }
+    onNodeUpdated(event) {
+        const { node, updates } = event;
+        this.updateVisualNode(node, updates);
     }
 
-    setNodeHover(node, isHovered) {
-            if (isHovered) {
-            // Store original color if not already stored
-            if (!node.originalColor) {
-                node.originalScale = node.object.scale.x;
-                node.originalColor = node.geo.material.color.getHex();
-                // Scale up node on hover
-            }
-            node.object.scale.setScalar(node.originalScale * 1.2);
-
-            // Set hover color
-            node.geo.material.color.setHex(this.makeBrighter(node.originalColor));
-            node.textMesh.color = this.makeBrighter(node.originalColor);
-
-            // Highlight connected edges
-            this.highlightConnectedEdges(node, true);
-        } else {
-            // Restore original color
-            if (node.originalColor) {
-                node.geo.material.color.setHex(node.originalColor);
-                node.textMesh.color = node.originalColor;
-
-                node.object.scale.setScalar(node.originalScale);
-
-            }
-
-            // Unhighlight connected edges
-            this.highlightConnectedEdges(node, false);
-        }
+    onEdgeAdded(event) {
+        const { edge } = event;
+        this.createVisualEdge(edge);
     }
 
-    highlightConnectedEdges(node, highlight) {
-        // Find all edges connected to this node
-        const connectedEdges = this.edges.filter(edge =>
-            edge.source === node || edge.target === node
-        );
+    onEdgeRemoved(event) {
+        const { edgeId } = event;
+        this.removeVisualEdge(edgeId);
+    }
 
-        connectedEdges.forEach(edge => {
-            if (highlight) {
-                // Store original edge properties if not already stored
-                if (!edge.originalColor) {
-                    edge.originalColor = edge.line.material.color.getHex();
-                    edge.originalOpacity = edge.line.material.opacity;
-                }
+    onEdgeUpdated(event) {
+        const { edge, updates } = event;
+        this.updateVisualEdge(edge, updates);
+    }
 
-                // Set highlight color and opacity for edge
-                edge.line.material.color.setHex(this.makeBrighter(this.originalColor));
-                edge.line.material.opacity = 0.8; // Make more opaque when highlighted
-            } else {
-                // Restore original edge properties
-                if (edge.originalColor !== undefined) {
-                    edge.line.material.color.setHex(edge.originalColor);
-                    edge.line.material.opacity = edge.originalOpacity;
-                }
-            }
+    onGraphCleared(event) {
+        this.clearAllVisual();
+    }
+
+    onGraphLoaded(event) {
+        this.syncWithGraphModel();
+    }
+
+    // Sync the visual representation with the GraphModel
+    syncWithGraphModel() {
+        if (!this.graphModel) return;
+
+        // Clear existing visual elements
+        this.clearAllVisual();
+
+        // Create visual nodes for all model nodes
+        this.graphModel.getNodes().forEach(node => {
+            this.createVisualNode(node);
+        });
+
+        // Create visual edges for all model edges
+        this.graphModel.getEdges().forEach(edge => {
+            this.createVisualEdge(edge);
         });
     }
 
-    makeBrighter(color) {
-        // Get RGB components
-        const r = (color >> 16) & 0xff;
-        const g = (color >> 8) & 0xff;
-        const b = color & 0xff;
-
-        // Mix with white (0xffffff)
-        const mixedR = Math.floor((r + 255) / 2);
-        const mixedG = Math.floor((g + 255) / 2); 
-        const mixedB = Math.floor((b + 255) / 2);
-
-        // Recombine into hex
-        return (mixedR << 16) | (mixedG << 8) | mixedB;
-    }
-
-    createNode(id, data = {}) {
+    createVisualNode(modelNode) {
         // Create wireframe sphere geometry
         const geometry = new THREE.SphereGeometry(this.nodeRadius, 16, 16);
+        
+        // Determine color based on node type or confidence
+        let nodeColor = this.getNodeColor(modelNode);
+        
         const material = new THREE.MeshBasicMaterial({
-            color: data.color || this.sphereColor,
+            color: nodeColor,
             transparent: true,
             opacity: 0.8,
             renderOrder: 100,
@@ -224,54 +164,71 @@ class ForceDirectedLayout {
         const mesh = new THREE.Mesh(geometry, material);
         nodeObject.add(mesh);
 
-        // Random initial position
-        nodeObject.position.set(
-            (Math.random() - 0.5) * 10,
-            (Math.random() - 0.5) * 10,
-            (Math.random() - 0.5) * 10
-        );
+        // Use existing position if available, otherwise random
+        if (modelNode.position) {
+            nodeObject.position.set(
+                modelNode.position.x,
+                modelNode.position.y,
+                modelNode.position.z
+            );
+        } else {
+            nodeObject.position.set(
+                (Math.random() - 0.5) * 10,
+                (Math.random() - 0.5) * 10,
+                this.is2DMode ? 0 : (Math.random() - 0.5) * 10
+            );
+            
+            // Update model with the initial position
+            this.graphModel.updateNode(modelNode.id, {
+                position: {
+                    x: nodeObject.position.x,
+                    y: nodeObject.position.y,
+                    z: nodeObject.position.z
+                }
+            });
+        }
 
+        // Create text label
         const textMesh = new Text();
-        textMesh.text = data.id;
+        textMesh.text = modelNode.label;
         textMesh.fontSize = 0.5;
-        textMesh.color = data.color;
+        textMesh.color = nodeColor;
         textMesh.anchorX = 'center';
         textMesh.anchorY = 'middle';
         textMesh.scale.setScalar(0.5);
         textMesh.renderOrder = 300;
         textMesh.outlineWidth = 0.03;
-
-        // Set IBM Plex Mono font
         textMesh.font = 'IBMPlexMono-Regular.ttf';
-
         textMesh.sync();
 
-        const node = {
-            id: id,
+        // Create visual node object
+        const visualNode = {
+            id: modelNode.id,
             object: nodeObject,
             geo: mesh,
             textMesh: textMesh,
-            data: data,
+            modelNode: modelNode, // Reference to model data
             velocity: new THREE.Vector3(0, 0, 0),
             force: new THREE.Vector3(0, 0, 0),
-            mass: data.mass || 1,
-            fixed: data.fixed || false,
+            mass: modelNode.properties?.mass || 1,
+            fixed: modelNode.properties?.fixed || false,
         };
 
         nodeObject.add(textMesh);
-        nodeObject.scale.setScalar(data.mass || 1);
+        nodeObject.scale.setScalar(visualNode.mass);
 
         this.scene.add(nodeObject);
-        this.nodes.push(node);
-        return node;
+        this.visualNodes.set(modelNode.id, visualNode);
+        
+        return visualNode;
     }
 
-    createEdge(sourceId, targetId, strength = 1) {
-        const sourceNode = this.nodes.find(n => n.id === sourceId);
-        const targetNode = this.nodes.find(n => n.id === targetId);
+    createVisualEdge(modelEdge) {
+        const sourceVisualNode = this.visualNodes.get(modelEdge.source);
+        const targetVisualNode = this.visualNodes.get(modelEdge.target);
 
-        if (!sourceNode || !targetNode) {
-            console.warn('Cannot create edge: source or target node not found');
+        if (!sourceVisualNode || !targetVisualNode) {
+            console.warn('Cannot create visual edge: source or target visual node not found');
             return null;
         }
 
@@ -280,110 +237,285 @@ class ForceDirectedLayout {
         const positions = new Float32Array(6); // 2 vertices * 3 components
         geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 
+        // Determine edge color and opacity based on confidence or type
+        const edgeColor = this.getEdgeColor(modelEdge);
+        const edgeOpacity = Math.max(0.2, (modelEdge.metadata?.confidence || 0.5));
+
         const material = new THREE.LineBasicMaterial({
-            color: this.edgeColor,
+            color: edgeColor,
             transparent: true,
-            opacity: 0.4,
+            opacity: edgeOpacity,
             renderOrder: 200,
-            linewidth: 10,
+            linewidth: Math.max(1, modelEdge.weight * 10),
         });
 
         const line = new THREE.Line(geometry, material);
 
-        const edge = {
-            source: sourceNode,
-            target: targetNode,
+        const visualEdge = {
+            id: modelEdge.id,
+            source: sourceVisualNode,
+            target: targetVisualNode,
             line: line,
-            strength: strength,
-            restLength: 2.0 + (Math.random() * 1.0) // Random rest length between 2-3 units
+            modelEdge: modelEdge, // Reference to model data
+            strength: modelEdge.weight || 0.5,
+            restLength: 2.0 + (Math.random() * 1.0)
         };
 
-        this.edges.push(edge);
         this.scene.add(line);
-        this.numberofObjects +=1
+        this.visualEdges.set(modelEdge.id, visualEdge);
 
-        return edge;
+        return visualEdge;
     }
 
-    addData(data) {
-        // Clear existing nodes and edges
-        this.clear();
+    removeVisualNode(nodeId) {
+        const visualNode = this.visualNodes.get(nodeId);
+        if (!visualNode) return;
 
-        // Add nodes
-        data.nodes.forEach(nodeData => {
-            this.createNode(nodeData.id, nodeData);
+        // Remove from scene
+        this.scene.remove(visualNode.object);
+        
+        // Dispose of geometries and materials
+        visualNode.geo.geometry.dispose();
+        visualNode.geo.material.dispose();
+        visualNode.textMesh.geometry.dispose();
+        visualNode.textMesh.dispose();
+
+        // Remove from visual nodes map
+        this.visualNodes.delete(nodeId);
+    }
+
+    removeVisualEdge(edgeId) {
+        const visualEdge = this.visualEdges.get(edgeId);
+        if (!visualEdge) return;
+
+        // Remove from scene
+        this.scene.remove(visualEdge.line);
+        
+        // Dispose of geometry and material
+        visualEdge.line.geometry.dispose();
+        visualEdge.line.material.dispose();
+
+        // Remove from visual edges map
+        this.visualEdges.delete(edgeId);
+    }
+
+    updateVisualNode(modelNode, updates) {
+        const visualNode = this.visualNodes.get(modelNode.id);
+        if (!visualNode) return;
+
+        // Update visual properties based on model changes
+        if (updates.label !== undefined) {
+            visualNode.textMesh.text = modelNode.label;
+            visualNode.textMesh.sync();
+        }
+
+        if (updates.position !== undefined) {
+            visualNode.object.position.set(
+                modelNode.position.x,
+                modelNode.position.y,
+                modelNode.position.z
+            );
+        }
+
+        if (updates.type !== undefined) {
+            const newColor = this.getNodeColor(modelNode);
+            visualNode.geo.material.color.setHex(newColor);
+            visualNode.textMesh.color = newColor;
+        }
+
+        // Update reference to model data
+        visualNode.modelNode = modelNode;
+    }
+
+    updateVisualEdge(modelEdge, updates) {
+        const visualEdge = this.visualEdges.get(modelEdge.id);
+        if (!visualEdge) return;
+
+        // Update visual properties based on model changes
+        if (updates.weight !== undefined) {
+            visualEdge.strength = modelEdge.weight;
+            visualEdge.line.material.linewidth = Math.max(1, modelEdge.weight * 10);
+        }
+
+        if (updates.label !== undefined || updates.type !== undefined) {
+            const newColor = this.getEdgeColor(modelEdge);
+            visualEdge.line.material.color.setHex(newColor);
+        }
+
+        // Update reference to model data
+        visualEdge.modelEdge = modelEdge;
+    }
+
+    clearAllVisual() {
+        // Remove all visual nodes
+        this.visualNodes.forEach((visualNode, nodeId) => {
+            this.removeVisualNode(nodeId);
         });
 
-        // Add edges
-        data.edges.forEach(edgeData => {
-            this.createEdge(edgeData.source, edgeData.target, edgeData.weight || 1);
+        // Remove all visual edges
+        this.visualEdges.forEach((visualEdge, edgeId) => {
+            this.removeVisualEdge(edgeId);
         });
     }
 
+    // Color determination methods
+    getNodeColor(modelNode) {
+        // Color based on node type
+        const typeColors = {
+            'Topic': 0xff6b6b,
+            'Person': 0x4ecdc4,
+            'Place': 0x45b7d1,
+            'Organization': 0x96ceb4,
+            'Theory': 0xfeca57,
+            'Method': 0xff9ff3,
+            'Tool': 0x54a0ff,
+            'Dataset': 0x5f27cd,
+            'Metric': 0x00d2d3,
+            'Event': 0xff6348,
+            'Concept': 0x48dbfb,
+            'Other': 0x9c88ff
+        };
+
+        return typeColors[modelNode.type] || this.sphereColor;
+    }
+
+    getEdgeColor(modelEdge) {
+        // Color based on edge type or confidence
+        if (modelEdge.metadata?.source === 'auto-generated') {
+            return 0x888888; // Gray for auto-generated edges
+        }
+        
+        const confidence = modelEdge.metadata?.confidence || 0.5;
+        if (confidence > 0.8) {
+            return 0x00ff00; // Green for high confidence
+        } else if (confidence > 0.5) {
+            return 0xffff00; // Yellow for medium confidence
+        } else {
+            return 0xff6666; // Red for low confidence
+        }
+    }
+
+    // Mouse event handlers - updated to work with visual nodes
+    onMouseMove(event) {
+        if (!this.camera || !this.renderer) return;
+
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+        if (this.isDragging && this.draggedNode) {
+            this.raycaster.setFromCamera(this.mouse, this.camera);
+
+            if (this.raycaster.ray.intersectPlane(this.dragPlane, this.dragIntersection)) {
+                // Update visual position
+                this.draggedNode.object.position.copy(this.dragIntersection);
+                
+                // Update model position
+                this.graphModel.updateNode(this.draggedNode.id, {
+                    position: {
+                        x: this.dragIntersection.x,
+                        y: this.dragIntersection.y,
+                        z: this.dragIntersection.z
+                    }
+                });
+
+                // Reset physics
+                this.draggedNode.velocity.set(0, 0, 0);
+                this.draggedNode.force.set(0, 0, 0);
+            }
+        } else {
+            this.checkHover();
+        }
+    }
+
+    checkHover() {
+        this.raycaster.setFromCamera(this.mouse, this.camera);
+        
+        const visualNodeObjects = Array.from(this.visualNodes.values()).map(vn => vn.geo);
+        const intersects = this.raycaster.intersectObjects(visualNodeObjects);
+
+        if (intersects.length > 0) {
+            const intersectedObject = intersects[0].object;
+            const visualNode = Array.from(this.visualNodes.values()).find(vn => vn.geo === intersectedObject);
+            
+            if (visualNode && visualNode !== this.hoveredNode) {
+                if (this.hoveredNode) {
+                    this.setNodeHover(this.hoveredNode, false);
+                }
+                this.setNodeHover(visualNode, true);
+                this.hoveredNode = visualNode;
+            }
+        } else {
+            if (this.hoveredNode) {
+                this.setNodeHover(this.hoveredNode, false);
+                this.hoveredNode = null;
+            }
+        }
+    }
+
+    setNodeHover(visualNode, isHovered) {
+        if (isHovered) {
+            visualNode.geo.material.color.setHex(this.hoverColor);
+        } else {
+            const originalColor = this.getNodeColor(visualNode.modelNode);
+            visualNode.geo.material.color.setHex(originalColor);
+        }
+    }
+
+    // Physics calculations - updated to work with visual nodes
     calculateForces() {
         const startTime = performance.now();
+        const visualNodesArray = Array.from(this.visualNodes.values());
+        const visualEdgesArray = Array.from(this.visualEdges.values());
 
         // Reset forces
-        this.nodes.forEach(node => {
+        visualNodesArray.forEach(node => {
             node.force.set(0, 0, 0);
         });
 
-        // 1. REPULSION: Every node repels every other node (N² calculation)
-        for (let i = 0; i < this.nodes.length; i++) {
-            for (let j = 0; j < this.nodes.length; j++) {
-                if (i === j) continue; // Skip self
+        // Repulsion forces between nodes
+        for (let i = 0; i < visualNodesArray.length; i++) {
+            for (let j = i + 1; j < visualNodesArray.length; j++) {
+                const nodeA = visualNodesArray[i];
+                const nodeB = visualNodesArray[j];
 
-                const nodeA = this.nodes[i];
-                const nodeB = this.nodes[j];
+                const distance = nodeA.object.position.distanceTo(nodeB.object.position);
+                if (distance < this.minDistance) continue;
 
-                const displacement = new THREE.Vector3()
-                    .subVectors(nodeA.object.position, nodeB.object.position);
-                let distance = displacement.length();
+                const repulsionForce = this.repulsionStrength / (distance * distance);
+                const direction = new THREE.Vector3()
+                    .subVectors(nodeA.object.position, nodeB.object.position)
+                    .normalize();
 
-                if (distance < this.minDistance) {
-                    // Avoid division by zero and handle overlapping nodes
-                    displacement.set(
-                        Math.random() - 0.5,
-                        Math.random() - 0.5,
-                        Math.random() - 0.5
-                    ).normalize();
-                    distance = this.minDistance;
-                }
-
-                // Coulomb's law: F = k / r²
-                const repulsionMagnitude = this.repulsionStrength / (distance * distance);
-                const repulsionForce = displacement.normalize().multiplyScalar(repulsionMagnitude);
-
-                nodeA.force.add(repulsionForce);
+                const force = direction.clone().multiplyScalar(repulsionForce);
+                nodeA.force.add(force);
+                nodeB.force.sub(force);
             }
         }
 
-        // 2. ATTRACTION: Only connected nodes (through edges) attract each other
-        this.edges.forEach(edge => {
-            const displacement = new THREE.Vector3()
-                .subVectors(edge.target.object.position, edge.source.object.position);
-            const distance = displacement.length();
+        // Attraction forces along edges
+        visualEdgesArray.forEach(edge => {
+            const distance = edge.source.object.position.distanceTo(edge.target.object.position);
+            const displacement = distance - edge.restLength;
+            
+            const springForce = displacement * this.attractionStrength * edge.strength;
+            const direction = new THREE.Vector3()
+                .subVectors(edge.target.object.position, edge.source.object.position)
+                .normalize();
 
-            // Hooke's law: F = k * (distance - restLength)
-            const springForce = (distance - edge.restLength) * this.attractionStrength * edge.strength;
-            const attractionForce = displacement.normalize().multiplyScalar(springForce);
-
-            edge.source.force.add(attractionForce);
-            edge.target.force.sub(attractionForce);
+            const force = direction.clone().multiplyScalar(springForce);
+            edge.source.force.add(force);
+            edge.target.force.sub(force);
         });
 
-        // 3. CENTERING: Weak force toward origin to prevent drift
-        const centerOfMass = new THREE.Vector3();
-        this.nodes.forEach(node => {
-            centerOfMass.add(node.object.position);
-        });
-        centerOfMass.divideScalar(this.nodes.length);
-
-        this.nodes.forEach(node => {
-            const centeringForce = new THREE.Vector3()
-                .sub(centerOfMass)
-                .multiplyScalar(this.centeringForce);
-            node.force.add(centeringForce);
+        // Centering force
+        const center = new THREE.Vector3(0, 0, 0);
+        visualNodesArray.forEach(node => {
+            const centeringDirection = new THREE.Vector3()
+                .subVectors(center, node.object.position)
+                .normalize();
+            const centeringForceVector = centeringDirection.multiplyScalar(this.centeringForce);
+            node.force.add(centeringForceVector);
         });
 
         const thisDuration = performance.now() - startTime;
@@ -392,57 +524,71 @@ class ForceDirectedLayout {
 
     updatePositions(deltaTime) {
         const startTime = performance.now();
-        this.nodes.forEach(node => {
+        const visualNodesArray = Array.from(this.visualNodes.values());
+
+        visualNodesArray.forEach(visualNode => {
+            if (visualNode.fixed) return;
+
             // Apply damping
-            node.velocity.multiplyScalar(this.dampening);
+            visualNode.velocity.multiplyScalar(this.dampening);
 
             // Apply force
-            node.velocity.add(node.force.clone().multiplyScalar(deltaTime));
+            visualNode.velocity.add(visualNode.force.clone().multiplyScalar(deltaTime));
 
             // Limit maximum velocity
-            if (node.velocity.length() > this.maxVelocity) {
-                node.velocity.normalize().multiplyScalar(this.maxVelocity);
+            if (visualNode.velocity.length() > this.maxVelocity) {
+                visualNode.velocity.normalize().multiplyScalar(this.maxVelocity);
             }
 
             // Update position
-            node.object.position.add(node.velocity.clone().multiplyScalar(deltaTime));
+            visualNode.object.position.add(visualNode.velocity.clone().multiplyScalar(deltaTime));
 
             // If in 2D mode, constrain Z coordinate to 0
             if (this.is2DMode) {
-                node.object.position.y = 0;
-                node.velocity.y = 0;
-                node.force.y = 0;
+                visualNode.object.position.z = 0;
+                visualNode.velocity.z = 0;
+                visualNode.force.z = 0;
             }
+
+            // Update model position
+            this.graphModel.updateNode(visualNode.id, {
+                position: {
+                    x: visualNode.object.position.x,
+                    y: visualNode.object.position.y,
+                    z: visualNode.object.position.z
+                }
+            });
         });
 
         // Update edge line positions
-        this.edges.forEach(edge => {
-            const positions = edge.line.geometry.attributes.position.array;
+        this.visualEdges.forEach(visualEdge => {
+            const positions = visualEdge.line.geometry.attributes.position.array;
 
             // Source position
-            positions[0] = edge.source.object.position.x;
-            positions[1] = edge.source.object.position.y;
-            positions[2] = edge.source.object.position.z;
+            positions[0] = visualEdge.source.object.position.x;
+            positions[1] = visualEdge.source.object.position.y;
+            positions[2] = visualEdge.source.object.position.z;
 
             // Target position
-            positions[3] = edge.target.object.position.x;
-            positions[4] = edge.target.object.position.y;
-            positions[5] = edge.target.object.position.z;
+            positions[3] = visualEdge.target.object.position.x;
+            positions[4] = visualEdge.target.object.position.y;
+            positions[5] = visualEdge.target.object.position.z;
 
-            edge.line.geometry.attributes.position.needsUpdate = true;
+            visualEdge.line.geometry.attributes.position.needsUpdate = true;
         });
+
         const thisDuration = performance.now() - startTime;
         this.performanceStats.positionUpdateTime = 0.9 * this.performanceStats.positionUpdateTime + 0.1 * thisDuration;
     }
 
+    // Rest of the methods remain similar but work with visual nodes/edges
     update() {
-
         this.updateLabels();
 
         if (!this.isRunning) return;
         const updateStartTime = performance.now();
         const currentTime = performance.now();
-        const deltaTime = Math.min((performance.now() - this.lastUpdateTime) / 1000, 0.016); // Cap at 60fps
+        const deltaTime = Math.min((performance.now() - this.lastUpdateTime) / 1000, 0.016);
         this.lastUpdateTime = currentTime;
 
         this.calculateForces();
@@ -454,58 +600,59 @@ class ForceDirectedLayout {
     }
 
     updateLabels() {
-        this.nodes.forEach(node => {
-            node.textMesh.lookAt(this.camera.position);
-            node.textMesh.up.copy(this.camera.up);
+        this.visualNodes.forEach(visualNode => {
+            visualNode.textMesh.lookAt(this.camera.position);
+            visualNode.textMesh.up.copy(this.camera.up);
         });
     }
 
-    start() {
-        if (this.isRunning) return;
-
-        this.isRunning = true;
-
-    }
-
-    stop() {
-        this.isRunning = false;
-        if (this.animationId) {
-            cancelAnimationFrame(this.animationId);
-            this.animationId = null;
+    // 2D Mode methods
+    set2DMode(enabled) {
+        this.is2DMode = enabled;
+        
+        if (enabled) {
+            this.visualNodes.forEach(visualNode => {
+                visualNode.object.position.z = 0;
+                visualNode.velocity.z = 0;
+                visualNode.force.z = 0;
+                
+                // Update model
+                this.graphModel.updateNode(visualNode.id, {
+                    position: {
+                        x: visualNode.object.position.x,
+                        y: visualNode.object.position.y,
+                        z: 0
+                    }
+                });
+            });
         }
     }
 
-    clear() {
-        // Remove all nodes from scene
-        this.nodes.forEach(node => {
-            this.scene.remove(node.object);
-            node.textMesh.geometry.dispose();
-            node.textMesh.dispose();
-        });
-
-        // Remove all edges from scene
-        this.edges.forEach(edge => {
-            this.scene.remove(edge.line);
-            edge.line.geometry.dispose();
-            edge.line.material.dispose();
-        });
-
-        this.nodes = [];
-        this.edges = [];
+    is2D() {
+        return this.is2DMode;
     }
 
     shake() {
-        this.nodes.forEach(node => {
+        this.visualNodes.forEach(visualNode => {
             const shakeVector = new THREE.Vector3(
                 (Math.random() - 0.5) * 5,
                 (Math.random() - 0.5) * 5,
                 this.is2DMode ? 0 : (Math.random() - 0.5) * 5
             );
-            node.object.position.add(shakeVector);
+            visualNode.object.position.add(shakeVector);
+            
+            // Update model position
+            this.graphModel.updateNode(visualNode.id, {
+                position: {
+                    x: visualNode.object.position.x,
+                    y: visualNode.object.position.y,
+                    z: visualNode.object.position.z
+                }
+            });
         });
     }
 
-    // Parameter setters for real-time control
+    // Parameter setters
     setRepulsionStrength(value) {
         this.repulsionStrength = value;
     }
@@ -518,112 +665,108 @@ class ForceDirectedLayout {
         this.dampening = value;
     }
 
-    setMaxVelocity(value) {
-        this.maxVelocity = value;
-    }
-
     setCenteringForce(value) {
         this.centeringForce = value;
     }
 
-    getStats() {
-        return {
-            nodeCount: this.nodes.length,
-            edgeCount: this.edges.length,
-            isRunning: this.isRunning,
-            totalKineticEnergy: 0,
-            performance: {
-                forceCalcTime: this.performanceStats.forceCalcTime.toFixed(2),
-                positionUpdateTime: this.performanceStats.positionUpdateTime.toFixed(2),
-                totalUpdateTime: this.performanceStats.totalUpdateTime.toFixed(2),
-                frameCount: this.performanceStats.frameCount
-            }
-        };
+    setMaxVelocity(value) {
+        this.maxVelocity = value;
+    }
+
+    // Lifecycle methods
+    start() {
+        if (this.isRunning) return;
+        this.isRunning = true;
+    }
+
+    stop() {
+        this.isRunning = false;
+        if (this.animationId) {
+            cancelAnimationFrame(this.animationId);
+            this.animationId = null;
+        }
+    }
+
+    destroy() {
+        this.stop();
+        
+        // Remove GraphModel listeners
+        if (this.graphModel) {
+            this.graphModel.removeEventListener(this.graphModel.eventTypes.NODE_ADDED, this.onNodeAdded);
+            this.graphModel.removeEventListener(this.graphModel.eventTypes.NODE_REMOVED, this.onNodeRemoved);
+            this.graphModel.removeEventListener(this.graphModel.eventTypes.NODE_UPDATED, this.onNodeUpdated);
+            this.graphModel.removeEventListener(this.graphModel.eventTypes.EDGE_ADDED, this.onEdgeAdded);
+            this.graphModel.removeEventListener(this.graphModel.eventTypes.EDGE_REMOVED, this.onEdgeRemoved);
+            this.graphModel.removeEventListener(this.graphModel.eventTypes.EDGE_UPDATED, this.onEdgeUpdated);
+            this.graphModel.removeEventListener(this.graphModel.eventTypes.GRAPH_CLEARED, this.onGraphCleared);
+            this.graphModel.removeEventListener(this.graphModel.eventTypes.GRAPH_LOADED, this.onGraphLoaded);
+        }
+        
+        // Clear visual elements
+        this.clearAllVisual();
+        
+        // Remove mouse event listeners
+        if (this.renderer) {
+            const canvas = this.renderer.domElement;
+            canvas.removeEventListener('mousemove', this.onMouseMove);
+            canvas.removeEventListener('mouseleave', this.onMouseLeave);
+            canvas.removeEventListener('mousedown', this.onMouseDown);
+            canvas.removeEventListener('mouseup', this.onMouseUp);
+            window.removeEventListener('mouseup', this.onMouseUp);
+        }
+    }
+
+    setupMouseEvents() {
+        if (!this.renderer) return;
+
+        const canvas = this.renderer.domElement;
+        canvas.addEventListener('mousemove', this.onMouseMove);
+        canvas.addEventListener('mouseleave', this.onMouseLeave);
+        canvas.addEventListener('mousedown', this.onMouseDown);
+        canvas.addEventListener('mouseup', this.onMouseUp);
+        window.addEventListener('mouseup', this.onMouseUp);
+    }
+
+    onMouseLeave() {
+        if (this.hoveredNode) {
+            this.setNodeHover(this.hoveredNode, false);
+            this.hoveredNode = null;
+        }
     }
 
     onMouseDown(event) {
-        if (event.button !== 0) return; // Only left mouse button
-
-        // Calculate mouse position
-        const rect = this.renderer.domElement.getBoundingClientRect();
-        this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-        this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-        // Check if we're clicking on a node
         this.raycaster.setFromCamera(this.mouse, this.camera);
-        const intersects = this.raycaster.intersectObjects(
-            this.nodes.map(node => node.geo)
-        );
+        
+        const visualNodeObjects = Array.from(this.visualNodes.values()).map(vn => vn.geo);
+        const intersects = this.raycaster.intersectObjects(visualNodeObjects);
 
         if (intersects.length > 0) {
-            // Find which node was clicked
-            const clickedObject = intersects[0].object;
-            this.draggedNode = this.nodes.find(node => node.geo === clickedObject);
-
-            if (this.draggedNode) {
+            const intersectedObject = intersects[0].object;
+            const visualNode = Array.from(this.visualNodes.values()).find(vn => vn.geo === intersectedObject);
+            
+            if (visualNode) {
                 this.isDragging = true;
-
-                // Store the initial camera state to restore later
-                if (window.threeScene && window.threeScene.controls) {
-                    this.storedCameraState = {
-                        position: this.camera.position.clone(),
-                        target: window.threeScene.controls.target.clone(),
-                        up: this.camera.up.clone()
-                    };
-                }
-
-                // Create a plane perpendicular to camera direction for dragging
-                const cameraDirection = new THREE.Vector3();
-                this.camera.getWorldDirection(cameraDirection);
+                this.draggedNode = visualNode;
+                
+                // Create drag plane at the node's position
                 this.dragPlane.setFromNormalAndCoplanarPoint(
-                    cameraDirection,
-                    this.draggedNode.object.position
+                    this.camera.getWorldDirection(new THREE.Vector3()),
+                    visualNode.object.position
                 );
-
-                // Mark node as fixed to prevent physics from moving it
-                this.draggedNode.wasFixed = this.draggedNode.fixed;
-                this.draggedNode.fixed = true;
             }
         }
     }
 
-    onMouseUp(event) {
-        if (this.isDragging && this.draggedNode) {
-            this.isDragging = false;
-
-            // Restore camera state to prevent any unwanted movement
-            if (this.storedCameraState && window.threeScene && window.threeScene.controls) {
-                this.camera.position.copy(this.storedCameraState.position);
-                this.camera.up.copy(this.storedCameraState.up);
-                window.threeScene.controls.target.copy(this.storedCameraState.target);
-                window.threeScene.controls.update();
-                this.storedCameraState = null;
-            }
-
-            // Restore original fixed state
-            this.draggedNode.fixed = this.draggedNode.wasFixed;
-            delete this.draggedNode.wasFixed;
-
-            this.draggedNode = null;
-        }
+    getStats() {
+        return {
+            performance: this.performanceStats,
+            nodeCount: this.visualNodes.size,
+            edgeCount: this.visualEdges.size
+        };
     }
 
-    // Add method to toggle 2D mode
-    set2DMode(enabled) {
-        this.is2DMode = enabled;
-        
-        if (enabled) {
-            // When switching to 2D mode, flatten all nodes to Z=0
-            this.nodes.forEach(node => {
-                node.object.position.y = 0;
-                node.velocity.y = 0;
-                node.force.y = 0;
-            });
-        }
-    }
-
-    // Get current mode
-    is2D() {
-        return this.is2DMode;
+    onMouseUp() {
+        this.isDragging = false;
+        this.draggedNode = null;
     }
 }
