@@ -11,6 +11,8 @@ class GraphModel {
             createdAt: null,
             lastModified: null
         };
+
+        this.NodeNameToID = new Map();
         
         // State management
         this.listeners = new Map(); // event -> [callbacks]
@@ -22,7 +24,7 @@ class GraphModel {
         this.edgeIdCounter = 0;
         
         // Configuration
-        this.autoGenerateEdges = options.autoGenerateEdges !== false; // default true
+        this.autoGenerateEdges = true;
         this.maxNodes = options.maxNodes || 100;
         this.maxEdges = options.maxEdges || 200;
         
@@ -87,12 +89,13 @@ class GraphModel {
             position: nodeData.position || { x: 0, y: 0, z: 0 },
             properties: nodeData.properties || {},
             metadata: {
-                confidence: nodeData.confidence || 1.0,
                 source: nodeData.source || 'manual',
                 createdAt: new Date().toISOString(),
                 ...nodeData.metadata
             }
         };
+
+        this.NodeNameToID.set(node.label, node.id);
 
         this.saveState(); // Save state before modification
         this.nodes.set(node.id, node);
@@ -106,6 +109,8 @@ class GraphModel {
         if (!this.nodes.has(nodeId)) {
             return false;
         }
+
+        this.NodeNameToID.delete(node.label);
 
         this.saveState(); // Save state before modification
         
@@ -159,6 +164,7 @@ class GraphModel {
         }
 
         if (!this.nodes.has(edgeData.source) || !this.nodes.has(edgeData.target)) {
+            console.error('Source or target node does not exist', edgeData.source, edgeData.target);
             throw new Error('Source or target node does not exist');
         }
 
@@ -203,104 +209,67 @@ class GraphModel {
 
     // Load data from Ollama response
     loadFromOllamaResponse(ollamaData) {
+        console.log('Loading graph from Ollama response');
+        console.log(ollamaData);
+
         this.saveState(); // Save state before modification
-        
-        this.metadata.topic = ollamaData.topic;
+
+        this.metadata.topic = ollamaData.topic.name;
         this.metadata.source = 'ollama';
         this.metadata.createdAt = new Date().toISOString();
-        
+
         // Add nodes from concepts
         const nodeMap = new Map();
-        ollamaData.concepts.forEach(concept => {
-            const node = this.addNode({
-                label: concept.name,
-                type: concept.type || 'Concept',
-                properties: {
-                    why: concept.why,
-                    relation_to_topic: concept.relation_to_topic
-                },
-                metadata: {
-                    confidence: concept.confidence,
-                    source: 'ollama'
-                }
-            });
-            nodeMap.set(concept.name, node.id);
-        });
 
-        // Auto-generate edges based on relationships and confidence
-        if (this.autoGenerateEdges) {
-            this.generateEdgesFromConcepts(ollamaData.concepts, nodeMap);
+        var rootNode_id = this.NodeNameToID.get(ollamaData.topic.name);
+        
+        var rootNode = this.getNode(rootNode_id);
+
+        if (!rootNode) {
+            rootNode = this.addNode({
+                label: ollamaData.topic.name,
+                type: ollamaData.topic.type || 'Concept',
+                properties: {
+                    category: ollamaData.topic.category,
+                    why: ollamaData.topic.why,
+                    relation_to_topic: ollamaData.topic.relation_to_topic
+                },
+            });
+            this.NodeNameToID.set(ollamaData.topic.name, rootNode.id);
+            console.log("node", rootNode.id);
+            nodeMap.set(ollamaData.topic.name, rootNode.id);
         }
+
+        ollamaData.concepts.forEach(concept => {
+
+            var node_id = this.NodeNameToID.get(concept.name);
+            var node = this.getNode(node_id);
+
+            if (!node) {
+                node = this.addNode({
+                    label: concept.name,
+                    type: concept.type || 'Concept',
+                    properties: {
+                        category: concept.category,
+                        why: concept.why,
+                        relation_to_topic: concept.relation_to_topic
+                    },
+                });
+                this.NodeNameToID.set(concept.name, node.id);
+                console.log("node", node.id);
+                nodeMap.set(concept.name, node.id);
+            }
+          
+            this.addEdge({
+                source: rootNode.id,
+                target: node.id,
+                label: concept.relation_to_topic,
+                weight: concept.confidence
+            });
+        });
 
         this.updateLastModified();
         this.emit(this.eventTypes.GRAPH_LOADED, { source: 'ollama', data: ollamaData });
-    }
-
-    generateEdgesFromConcepts(concepts, nodeMap) {
-        // Create edges between concepts based on their relationships and confidence
-        const topicNodeId = this.findOrCreateTopicNode();
-        
-        concepts.forEach(concept => {
-            const nodeId = nodeMap.get(concept.name);
-            if (!nodeId) return;
-
-            // Connect high-confidence concepts to topic
-            if (concept.confidence > 0.7 && topicNodeId) {
-                this.addEdge({
-                    source: topicNodeId,
-                    target: nodeId,
-                    label: concept.relation_to_topic || 'related',
-                    weight: concept.confidence,
-                    metadata: { source: 'auto-generated' }
-                });
-            }
-
-            // Connect similar concepts to each other
-            concepts.forEach(otherConcept => {
-                if (concept.name === otherConcept.name) return;
-                
-                const otherNodeId = nodeMap.get(otherConcept.name);
-                if (!otherNodeId) return;
-
-                // Connect concepts with similar relationships or high mutual confidence
-                const shouldConnect = (
-                    concept.relation_to_topic === otherConcept.relation_to_topic &&
-                    concept.confidence > 0.6 && otherConcept.confidence > 0.6
-                ) || (
-                    concept.confidence > 0.8 && otherConcept.confidence > 0.8
-                );
-
-                if (shouldConnect && !this.edgeExists(nodeId, otherNodeId)) {
-                    this.addEdge({
-                        source: nodeId,
-                        target: otherNodeId,
-                        label: 'related',
-                        weight: (concept.confidence + otherConcept.confidence) / 2,
-                        metadata: { source: 'auto-generated' }
-                    });
-                }
-            });
-        });
-    }
-
-    findOrCreateTopicNode() {
-        if (!this.metadata.topic) return null;
-
-        // Look for existing topic node
-        for (const [id, node] of this.nodes) {
-            if (node.label.toLowerCase() === this.metadata.topic.toLowerCase()) {
-                return id;
-            }
-        }
-
-        // Create topic node if it doesn't exist
-        const topicNode = this.addNode({
-            label: this.metadata.topic,
-            type: 'Topic',
-            metadata: { source: 'auto-generated', isTopicNode: true }
-        });
-
-        return topicNode.id;
     }
 
     edgeExists(sourceId, targetId) {

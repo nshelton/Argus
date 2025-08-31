@@ -1,6 +1,7 @@
 class ControlsManager {
-    constructor(forceLayout, containerId, ollamaHandler = null) {
+    constructor(forceLayout, model, containerId, ollamaHandler = null) {
         this.forceLayout = forceLayout;
+        this.model = model;
         this.container = document.getElementById(containerId);
         this.controls = new Map();
         this.ollamaHandler = ollamaHandler;
@@ -161,7 +162,7 @@ class ControlsManager {
         clearButton.className = 'control-button';
         clearButton.innerHTML = 'Clear';
         clearButton.onclick = () => {
-            this.forceLayout.clear();
+            this.model.clear();
         };
 
         const shakeButton = document.createElement('button');

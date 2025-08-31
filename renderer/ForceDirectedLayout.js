@@ -15,7 +15,7 @@ class ForceDirectedLayout {
         this.repulsionStrength = options.repulsionStrength || 100;
         this.attractionStrength = options.attractionStrength || 20;
         this.dampening = options.dampening || 0.99;
-        this.centeringForce = options.centeringForce || 1;
+        this.centeringForce = options.centeringForce || 5;
         this.minDistance = options.minDistance || 1;
         this.maxVelocity = options.maxVelocity || 4;
 
@@ -148,15 +148,13 @@ class ForceDirectedLayout {
     createVisualNode(modelNode) {
         // Create wireframe sphere geometry
         const geometry = new THREE.SphereGeometry(this.nodeRadius, 16, 16);
-        
+
         // Determine color based on node type or confidence
         let nodeColor = this.getNodeColor(modelNode);
-        
+
         const material = new THREE.MeshBasicMaterial({
             color: nodeColor,
             transparent: true,
-            opacity: 0.8,
-            renderOrder: 100,
             depthWrite: false
         });
 
@@ -165,7 +163,7 @@ class ForceDirectedLayout {
         nodeObject.add(mesh);
 
         // Use existing position if available, otherwise random
-        if (modelNode.position) {
+        if (modelNode.position && (modelNode.position.x !== 0 && modelNode.position.y !== 0 && modelNode.position.z !== 0)) {
             nodeObject.position.set(
                 modelNode.position.x,
                 modelNode.position.y,
@@ -177,7 +175,7 @@ class ForceDirectedLayout {
                 (Math.random() - 0.5) * 10,
                 this.is2DMode ? 0 : (Math.random() - 0.5) * 10
             );
-            
+
             // Update model with the initial position
             this.graphModel.updateNode(modelNode.id, {
                 position: {
@@ -317,7 +315,7 @@ class ForceDirectedLayout {
             );
         }
 
-        if (updates.type !== undefined) {
+        if (updates.category !== undefined) {
             const newColor = this.getNodeColor(modelNode);
             visualNode.geo.material.color.setHex(newColor);
             visualNode.textMesh.color = newColor;
@@ -387,11 +385,11 @@ class ForceDirectedLayout {
         
         const confidence = modelEdge.metadata?.confidence || 0.5;
         if (confidence > 0.8) {
-            return 0x00ff00; // Green for high confidence
+            return 0xaaaaaa; 
         } else if (confidence > 0.5) {
-            return 0xffff00; // Yellow for medium confidence
+            return 0x888888;
         } else {
-            return 0xff6666; // Red for low confidence
+            return 0x444444;
         }
     }
 
@@ -516,6 +514,7 @@ class ForceDirectedLayout {
                 .normalize();
             const centeringForceVector = centeringDirection.multiplyScalar(this.centeringForce);
             node.force.add(centeringForceVector);
+
         });
 
         const thisDuration = performance.now() - startTime;

@@ -1,7 +1,4 @@
-// Add these imports at the top if using ES modules, or require statements for CommonJS
-// Since you're using CommonJS, you'll need:
-// const { z } = require('zod');
-// const { zodToJsonSchema } = require('zod-to-json-schema');
+
 
 class OllamaHandler {
     constructor(options = {}) {
@@ -91,7 +88,7 @@ class OllamaHandler {
             this.currentRetries = 0;
             this.log('Connected to Ollama successfully', 'info');
             return true;
-            
+
         } catch (error) {
             this.isConnected = false;
             this.currentRetries++;
@@ -130,13 +127,13 @@ class OllamaHandler {
 
         const ConceptSchema = this.z.object({
             name: this.z.string().describe('Canonical short name of the concept'),
-            // type: this.z.enum(['Person', 'Place', 'Organization', 'Theory', 'Method', 'Tool', 'Dataset', 'Metric', 'Event', 'Concept', 'Other']).describe('Type of concept'),
+            category: this.z.enum(['Person', 'Place', 'Organization', 'Theory', 'Method', 'Tool', 'Dataset', 'Metric', 'Event', 'Concept', 'Other']).describe('Type of concept'),
             why: this.z.string().max(100).describe('Brief explanation (≤ 15 words)'),
             confidence: this.z.number().min(0).max(1).describe('Confidence level from 0 to 1')
         });
 
         const GraphDataSchema = this.z.object({
-            topic: this.z.string().describe('The main topic being explored'),
+            topic: ConceptSchema.describe('The main topic being explored'),
             concepts: this.z.array(ConceptSchema).max(10).describe('Array of related concepts')
         });
 
@@ -167,6 +164,7 @@ Return up to 10 related concepts with:
 • name (canonical short name)
 • why (≤ 15 words)
 • confidence (0–1)
+* category (one of: Person, Place, Organization, Theory, Method, Tool, Dataset, Metric, Event, Concept, Other)
 
 Rules: No duplicates. No obscure trivia. If unsure, omit.a
 
@@ -182,7 +180,7 @@ Output must be valid JSON matching the required schema.`;
                 format: jsonSchema,
                 stream: false,
                 options: {
-                    temperature: 0.1
+                    temperature: 0.9
                 }
             });
 
@@ -197,7 +195,7 @@ Output must be valid JSON matching the required schema.`;
                 const parsedContent = JSON.parse(response.response);
                 const validatedGraphData = GraphDataSchema.parse(parsedContent);
                 
-                this.log(`Successfully generated ${validatedGraphData.concepts.length} concepts for topic: ${validatedGraphData.topic}`, 'info');
+                this.log(`Successfully generated ${validatedGraphData.concepts.length} concepts for topic: ${validatedGraphData.topic.name}`, 'info');
                 
                 console.log(validatedGraphData);
                 return validatedGraphData;
@@ -238,7 +236,7 @@ Output must be valid JSON matching the required schema.`;
                 format: jsonSchema,
                 stream: false,
                 options: {
-                    temperature: 0.1
+                    temperature: 0.9
                 }
             });
 

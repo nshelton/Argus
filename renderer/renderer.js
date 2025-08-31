@@ -21,6 +21,18 @@ class ThreeScene {
         // Try to load existing graph from localStorage
         const hasExistingGraph = this.graphModel.loadFromLocalStorage();
         
+        if (hasExistingGraph) {
+            this.logger.info('Found Existing Graph in local storage');
+            this.logger.debug('Graph data:');
+            const data = this.graphModel.export();
+            this.logger.debug(JSON.stringify(data, null, 2));
+
+
+        } else {
+            this.populateTestData();
+            this.logger.info('No Existing Graph found in local storage');
+        }
+
         // Enable auto-save (saves every 30 seconds and on changes)
         this.graphModel.enableAutoSave(30000);
 
@@ -39,17 +51,11 @@ class ThreeScene {
         this.forceLayout = new ForceDirectedLayout(this.scene, this.camera, this.renderer, this.graphModel);
 
         // Initialize controls manager
-        this.controlsManager = null;
+        this.controlsManager = new ControlsManager(this.forceLayout, this.graphModel, 'debug-panel', this.ollamaHandler);
 
         this.init();
         this.setupControls();
         this.setupScene();
-
-        // Populate with test data after everything is initialized
-        // Only populate test data if no existing graph was loaded
-        if (!hasExistingGraph) {
-            this.populateTestData();
-        }
 
         this.forceLayout.start();
 
@@ -58,94 +64,6 @@ class ThreeScene {
         this.logger.info('Three.js scene with force-directed layout initialized');
     }
 
-    // Add method to populate test data
-    populateTestData() {
-        this.logger.info('Populating GraphModel with test data...');
-
-        // Create a sample knowledge graph about "Machine Learning"
-        const testData = {
-            topic: "Machine Learning",
-            concepts: [
-                {
-                    name: "Neural Networks",
-                    type: "Theory",
-                    relation_to_topic: "narrower",
-                    why: "Core architecture for deep learning systems",
-                    confidence: 0.95
-                },
-                {
-                    name: "Python",
-                    type: "Tool",
-                    relation_to_topic: "associated",
-                    why: "Primary programming language for ML development",
-                    confidence: 0.9
-                },
-                {
-                    name: "TensorFlow",
-                    type: "Tool",
-                    relation_to_topic: "associated",
-                    why: "Popular framework for building ML models",
-                    confidence: 0.85
-                },
-                {
-                    name: "Data Preprocessing",
-                    type: "Method",
-                    relation_to_topic: "narrower",
-                    why: "Essential step before training models",
-                    confidence: 0.8
-                },
-                {
-                    name: "Supervised Learning",
-                    type: "Theory",
-                    relation_to_topic: "narrower",
-                    why: "Learning paradigm using labeled data",
-                    confidence: 0.9
-                },
-                {
-                    name: "Artificial Intelligence",
-                    type: "Concept",
-                    relation_to_topic: "broader",
-                    why: "Broader field encompassing ML",
-                    confidence: 0.95
-                },
-                {
-                    name: "Deep Learning",
-                    type: "Theory",
-                    relation_to_topic: "narrower",
-                    why: "Subset of ML using neural networks",
-                    confidence: 0.9
-                },
-                {
-                    name: "Scikit-learn",
-                    type: "Tool",
-                    relation_to_topic: "associated",
-                    why: "Library for traditional ML algorithms",
-                    confidence: 0.8
-                },
-                {
-                    name: "Feature Engineering",
-                    type: "Method",
-                    relation_to_topic: "narrower",
-                    why: "Process of selecting relevant input variables",
-                    confidence: 0.75
-                },
-                {
-                    name: "Cross Validation",
-                    type: "Method",
-                    relation_to_topic: "narrower",
-                    why: "Technique for assessing model performance",
-                    confidence: 0.85
-                }
-            ]
-        };
-
-        // Load the test data into GraphModel
-        this.graphModel.loadFromOllamaResponse(testData);
-
-        // Start the physics simulation
-
-        this.logger.info(`Loaded test graph with ${testData.concepts.length} concepts`);
-    }
 
     init() {
         const canvasContainer = document.getElementById('canvas-container');
@@ -218,7 +136,6 @@ class ThreeScene {
         const lineMaterial = new THREE.LineBasicMaterial({
             color: 0x333333,
             depthWrite: false,
-            renderOrder: -1,
         });
         const lineGeometry = new THREE.BufferGeometry().setFromPoints([
             new THREE.Vector3(-100, 0, 0),
@@ -317,7 +234,6 @@ class ThreeScene {
             const ollamaResponse = await this.ollamaHandler.generateGraphNodes(inputString);
 
             // Load the response directly into GraphModel
-            this.graphModel.clear(); // Clear existing data
             this.graphModel.loadFromOllamaResponse(ollamaResponse);
 
             // Start the physics simulation
@@ -414,10 +330,6 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // Add some global helper functions for testing in console
     window.testFunctions = {
-        loadMachineLearning: () => threeScene.loadTestScenario('machine-learning'),
-        loadWebDev: () => threeScene.loadTestScenario('web-development'),
-        loadPhysics: () => threeScene.loadTestScenario('physics'),
-        loadSmall: () => threeScene.loadTestScenario('small-graph'),
         clearGraph: () => threeScene.clearGraph(),
         addNode: (label, type) => threeScene.addTestNode(label, type),
         toggle2D: () => threeScene.forceLayout.set2DMode(!threeScene.forceLayout.is2D()),
