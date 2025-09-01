@@ -366,11 +366,17 @@ class GraphModel {
         };
     }
 
+    importFromICP(data) {
+     
+       console.log('Importing graph from ICP:', data);
+        // this.saveState(); // Save state before import
+        // this.clear();
+        this.import(data);
+    }
+
     // Import data
     import(data) {
         this.saveState(); // Save state before import
-        
-        this.clear();
         
         // Import nodes
         data.nodes.forEach(nodeData => {

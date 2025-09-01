@@ -19,11 +19,20 @@ function createWindow() {
   // Watch for file changes in development
   if (process.env.NODE_ENV !== 'production') {
     const chokidar = require('chokidar');
-    const watcher = chokidar.watch(path.join(__dirname, 'renderer'), {ignored: /^\./, persistent: true});
     
-    watcher.on('change', () => {
-      console.log('File changed, reloading...');
+    // Watch renderer files for hot reload
+    const rendererWatcher = chokidar.watch(path.join(__dirname, 'renderer'), {ignored: /^\./, persistent: true});
+    rendererWatcher.on('change', () => {
+      console.log('Renderer file changed, reloading...');
       mainWindow.webContents.send('reload');
+    });
+
+    // Watch main.js for full app restart
+    const mainWatcher = chokidar.watch(__filename, {persistent: true});
+    mainWatcher.on('change', () => {
+      console.log('Main process file changed, restarting app...');
+      app.relaunch();
+      app.exit();
     });
   }
 }
@@ -43,18 +52,8 @@ const completeGraph = {
         { source: '1', target: '2', label: 'connects' },
         { source: '1', target: '3', label: 'connects' },
         { source: '2', target: '4', label: 'connects' },
-        { source: '3', target: '5', label: 'connects' }
-    ]
-};
-
-const partialGraph = {
-    nodes: [
-        { id: '6', label: 'Argus-6', type: 'Concept' },
-        { id: '7', label: 'Argus-7', type: 'Method' }
-    ],
-    edges: [
-        { source: '5', target: '6', label: 'influences' },
-        { source: '1', target: '7', label: 'uses' }
+        { source: '3', target: '5', label: 'connects' },
+        { source: '1', target: '5', label: 'connects' }
     ]
 };
 
@@ -65,12 +64,26 @@ app.whenReady().then(() => {
         return completeGraph;
     });
 
-    // IPC handler to get a partial graph
-    ipcMain.handle('get-partial-graph', async (event) => {
-        console.log('Backend: get-partial-graph called');
-        return partialGraph;
+    // IPC handler to process query queries
+    ipcMain.handle('process-query', async (event, query) => {
+        console.log('Backend: process-query-query called with:', query);
+        
+        // Return a simple graph based on the query
+        const queryGraph = {
+            nodes: [
+                { id: `query_root`, label: query, type: 'Topic' },
+                { id: `concept_1`, label: `${query} Related 1`, type: 'Concept' },
+                { id: `concept_2`, label: `${query} Related 2`, type: 'Concept' }
+            ],
+            edges: [
+                { source: 'query_root', target: 'concept_1', label: 'connects' },
+                { source: 'query_root', target: 'concept_2', label: 'connects' }
+            ]
+        };
+        
+        return queryGraph;
     });
-    
+
     createWindow();
 });
 

@@ -1,6 +1,7 @@
 const THREE = require('three');
 const { TrackballControls } = require('three/examples/jsm/controls/TrackballControls.js');
 const Stats = require('stats.js');
+const { ipcRenderer } = require('electron');
 
 class ThreeScene {
     constructor() {
@@ -18,30 +19,11 @@ class ThreeScene {
         // Initialize GraphModel first
         this.graphModel = new GraphModel();
 
-        // Try to load existing graph from localStorage
-        const hasExistingGraph = this.graphModel.loadFromLocalStorage();
-        
-        if (hasExistingGraph) {
-            this.logger.info('Found Existing Graph in local storage');
-            this.logger.debug('Graph data:');
-            const data = this.graphModel.export();
-            this.logger.debug(JSON.stringify(data, null, 2));
-
-
-        } else {
-            this.populateTestData();
-            this.logger.info('No Existing Graph found in local storage');
-        }
+        // Try to load graph from backend on startup
+        this.loadGraphFromBackend()
 
         // Enable auto-save (saves every 30 seconds and on changes)
         this.graphModel.enableAutoSave(30000);
-
-        // Initialize Ollama handler
-        this.ollamaHandler = new OllamaHandler({
-            logger: this.logger,
-            retryInterval: 2000, // 2 seconds
-            maxRetries: 10
-        });
 
         // Initialize stats
         this.stats = new Stats();
@@ -51,7 +33,7 @@ class ThreeScene {
         this.forceLayout = new ForceDirectedLayout(this.scene, this.camera, this.renderer, this.graphModel);
 
         // Initialize controls manager
-        this.controlsManager = new ControlsManager(this.forceLayout, this.graphModel, 'debug-panel', this.ollamaHandler);
+        this.controlsManager = new ControlsManager(this.forceLayout, this.graphModel, 'debug-panel');
 
         this.init();
         this.setupControls();
@@ -228,97 +210,32 @@ class ThreeScene {
         this.loadTestScenario(datasetName);
     }
 
-    // Updated method to generate nodes from user input using GraphModel
-    async generateNodesFromInput(inputString) {
+    // Add method to load graph from backend
+    async loadGraphFromBackend() {
         try {
-            const ollamaResponse = await this.ollamaHandler.generateGraphNodes(inputString);
+            this.logger.info('Attempting to load graph from backend...');
+            const graphData = await ipcRenderer.invoke('get-complete-graph');
 
-            // Load the response directly into GraphModel
-            this.graphModel.loadFromOllamaResponse(ollamaResponse);
+            if (graphData && (graphData.nodes || graphData.edges)) {
+                console.log('Graph data:', graphData.nodes);
+                this.graphModel.import(graphData);
+                this.logger.info('Graph loaded successfully from backend');
+                this.logger.debug('Backend graph data:', graphData);
 
-            // Start the physics simulation
-            this.forceLayout.start();
-
-            return ollamaResponse;
+                return true;
+            } else {
+                this.logger.info('No graph data available from backend');
+                return false;
+            }
         } catch (error) {
-            this.logger.addLogEntry(`Failed to generate nodes: ${error.message}`, 'error');
-            throw error;
+            this.logger.error('Failed to load graph from backend:', error.message);
+            return false;
         }
-    }
-
-    // Add method to manually add nodes/edges for testing
-    addTestNode(label, type = 'Concept') {
-        const node = this.graphModel.addNode({
-            label: label,
-            type: type,
-            metadata: { source: 'manual-test' }
-        });
-
-        this.logger.info(`Added test node: ${label}`);
-        return node;
-    }
-
-    addTestEdge(sourceNodeId, targetNodeId, label = 'related') {
-        const edge = this.graphModel.addEdge({
-            source: sourceNodeId,
-            target: targetNodeId,
-            label: label,
-            weight: Math.random() * 0.5 + 0.5, // Random weight between 0.5-1.0
-            metadata: { source: 'manual-test' }
-        });
-
-        this.logger.info(`Added test edge: ${sourceNodeId} -> ${targetNodeId}`);
-        return edge;
-    }
-
-    // Add method to manually save graph
-    saveGraph(key = 'argus_graph_model') {
-        const success = this.graphModel.saveToLocalStorage(key);
-        if (success) {
-            this.logger.info('Graph saved successfully');
-        } else {
-            this.logger.error('Failed to save graph');
-        }
-        return success;
-    }
-
-    // Add method to manually load graph
-    loadGraph(key = 'argus_graph_model') {
-        const success = this.graphModel.loadFromLocalStorage(key);
-        if (success) {
-            this.logger.info('Graph loaded successfully');
-            // Restart the force layout with new data
-            this.forceLayout.restart();
-        } else {
-            this.logger.error('Failed to load graph');
-        }
-        return success;
-    }
-
-    // Add method to get available saved graphs
-    getSavedGraphs() {
-        return this.graphModel.getAvailableSavedGraphs();
-    }
-
-    // Add method to clear saved data
-    clearSavedGraph(key = 'argus_graph_model') {
-        const success = this.graphModel.clearLocalStorage(key);
-        if (success) {
-            this.logger.info('Saved graph cleared');
-        }
-        return success;
-    }
-
-    // Add method to clear and reset
-    clearGraph() {
-        this.graphModel.clear();
-        this.logger.info('Graph cleared');
     }
 }
 
 // Hot reload in development
 if (process.env.NODE_ENV !== 'production') {
-    const { ipcRenderer } = require('electron');
     ipcRenderer.on('reload', () => {
         window.location.reload();
     });
@@ -326,21 +243,4 @@ if (process.env.NODE_ENV !== 'production') {
 
 window.addEventListener('DOMContentLoaded', () => {
     const threeScene = new ThreeScene();
-    window.threeScene = threeScene; // Make it globally accessible for controls management
-
-    // Add some global helper functions for testing in console
-    window.testFunctions = {
-        clearGraph: () => threeScene.clearGraph(),
-        addNode: (label, type) => threeScene.addTestNode(label, type),
-        toggle2D: () => threeScene.forceLayout.set2DMode(!threeScene.forceLayout.is2D()),
-        getGraphData: () => threeScene.graphModel.export(),
-        saveGraph: (key) => threeScene.saveGraph(key),
-        loadGraph: (key) => threeScene.loadGraph(key),
-        getSavedGraphs: () => threeScene.getSavedGraphs(),
-        clearSavedGraph: (key) => threeScene.clearSavedGraph(key),
-        enableAutoSave: () => threeScene.graphModel.enableAutoSave(),
-        disableAutoSave: () => threeScene.graphModel.disableAutoSave()
-    };
-
-    console.log('Test functions available:', Object.keys(window.testFunctions));
 });

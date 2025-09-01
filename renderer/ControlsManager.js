@@ -1,11 +1,10 @@
 class ControlsManager {
-    constructor(forceLayout, model, containerId, ollamaHandler = null) {
+    constructor(forceLayout, model, containerId) {
         this.forceLayout = forceLayout;
         this.model = model;
         this.container = document.getElementById(containerId);
         this.controls = new Map();
-        this.ollamaHandler = ollamaHandler;
-        this.ollamaInputSection = null;
+        this.queryInputSection = null;
         this.init();
     }
 
@@ -16,13 +15,8 @@ class ControlsManager {
         }
 
         this.createControlsSection();
-    
-        
-        // Set up Ollama controls if handler is provided
-        if (this.ollamaHandler) {
-            this.setupOllamaControls();
-            this.monitorOllamaConnection();
-        }
+
+        this.setupQueryControls();
 
         this.setupPhysicsControls();
     }
@@ -46,25 +40,24 @@ class ControlsManager {
         this.controlsContainer = document.getElementById('controls-container');
     }
 
-    setupOllamaControls() {
-        // Create Ollama input section
-        const ollamaSection = document.createElement('div');
-        ollamaSection.id = 'ollama-controls';
-        ollamaSection.className = 'control-group';
-        ollamaSection.style.display = 'none'; // Hidden by default
-        
-        ollamaSection.innerHTML = `
+    setupQueryControls() {
+        // Create query input section
+        const querySection = document.createElement('div');
+        querySection.id = 'query-controls';
+        querySection.className = 'control-group';
+        querySection.style.display = 'block'; // Show by default
+
+        querySection.innerHTML = `
             <div class="control-label">
                 <span class="control-name">Generate Graph</span>
-                <span class="control-value" id="ollama-status">Disconnected</span>
             </div>
             <div style="display: flex; gap: 5px; margin-top: 5px;">
                 <input type="text" 
-                       id="ollama-input" 
+                       id="query-input" 
                        placeholder="Enter concept to explore..."
-                       class="ollama-input"
+                       class="query-input"
                        style="flex: 1; padding: 5px; border: 1px solid #555; background: #333; color: #fff; border-radius: 3px; font-family: 'IBM Plex Mono', monospace; font-size: 11px;">
-                <button id="ollama-submit" 
+                <button id="query-submit" 
                         class="control-button"
                         style="padding: 5px 10px; white-space: nowrap;">
                     Generate
@@ -72,28 +65,25 @@ class ControlsManager {
             </div>
         `;
 
-        this.controlsContainer.appendChild(ollamaSection);
-        this.ollamaInputSection = ollamaSection;
+        this.controlsContainer.appendChild(querySection);
+        this.queryInputSection = querySection;
 
         // Set up event handlers
-        const input = document.getElementById('ollama-input');
-        const submitButton = document.getElementById('ollama-submit');
-        
+        const input = document.getElementById('query-input');
+        const submitButton = document.getElementById('query-submit');
+
         const handleSubmit = async () => {
             const inputValue = input.value.trim();
             if (!inputValue) return;
-            
-            submitButton.disabled = true;
-            submitButton.innerHTML = 'Generating...';
-            
+
             try {
-                // Call the ThreeScene method to generate nodes
-                if (window.threeScene && window.threeScene.generateNodesFromInput) {
-                    await window.threeScene.generateNodesFromInput(inputValue);
-                    input.value = ''; // Clear input on success
-                }
+                // Send query to backend instead of using local query
+                const { ipcRenderer } = require('electron');
+                const graphData = await ipcRenderer.invoke('process-query', inputValue);
+
+               this.model.importFromICP(graphData);
             } catch (error) {
-                console.error('Error generating nodes:', error);
+                console.error('Error processing query with backend:', error);
             } finally {
                 submitButton.disabled = false;
                 submitButton.innerHTML = 'Generate';
@@ -101,7 +91,7 @@ class ControlsManager {
         };
 
         submitButton.addEventListener('click', handleSubmit);
-        
+
         // Handle Enter key in input
         input.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
@@ -111,37 +101,6 @@ class ControlsManager {
         });
     }
 
-    monitorOllamaConnection() {
-        // Check connection status periodically
-        const checkConnection = () => {
-            if (!this.ollamaHandler || !this.ollamaInputSection) return;
-            
-            const status = this.ollamaHandler.getConnectionStatus();
-            const statusElement = document.getElementById('ollama-status');
-            const inputElement = document.getElementById('ollama-input');
-            const submitButton = document.getElementById('ollama-submit');
-            
-            if (status.connected) {
-                this.ollamaInputSection.style.display = 'block';
-                statusElement.textContent = 'Connected';
-                statusElement.style.color = '#4CAF50';
-                inputElement.disabled = false;
-                submitButton.disabled = false;
-            } else {
-                this.ollamaInputSection.style.display = 'none';
-                statusElement.textContent = `Connecting... (${status.retries}/${status.maxRetries})`;
-                statusElement.style.color = '#ff9800';
-                if (inputElement) inputElement.disabled = true;
-                if (submitButton) submitButton.disabled = true;
-            }
-        };
-
-        // Initial check
-        checkConnection();
-        
-        // Check every 2 seconds
-        this.ollamaConnectionMonitor = setInterval(checkConnection, 2000);
-    }
 
     setupPhysicsControls() {
         // Pause/Resume Button
@@ -180,11 +139,11 @@ class ControlsManager {
             const current2DMode = this.forceLayout.is2D();
             this.forceLayout.set2DMode(!current2DMode);
             mode2DButton.innerHTML = this.forceLayout.is2D() ? '3D Mode' : '2D Mode';
-            
+
             // Optional: Add visual feedback
             mode2DButton.style.backgroundColor = this.forceLayout.is2D() ? '#4CAF50' : '';
         };
-        
+
         // Set initial button appearance
         mode2DButton.style.backgroundColor = this.forceLayout.is2D() ? '#4CAF50' : '';
 
@@ -269,10 +228,10 @@ class ControlsManager {
 
     destroy() {
         // Clean up connection monitor
-        if (this.ollamaConnectionMonitor) {
-            clearInterval(this.ollamaConnectionMonitor);
+        if (this.queryConnectionMonitor) {
+            clearInterval(this.queryConnectionMonitor);
         }
-        
+
         // Clean up event listeners and remove controls section
         this.controls.clear();
         const controlsSection = document.getElementById('physics-controls');
