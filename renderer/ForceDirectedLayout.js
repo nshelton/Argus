@@ -243,11 +243,11 @@ class ForceDirectedLayout {
             color: edgeColor,
             transparent: true,
             opacity: edgeOpacity,
-            renderOrder: 200,
             linewidth: Math.max(1, modelEdge.weight * 10),
         });
 
         const line = new THREE.Line(geometry, material);
+        line.renderOrder = 200;
 
         const visualEdge = {
             id: modelEdge.id,

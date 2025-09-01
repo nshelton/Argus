@@ -82,6 +82,12 @@ class GraphModel {
             throw new Error(`Maximum number of nodes (${this.maxNodes}) reached`);
         }
 
+        // If a node ID is provided, check for duplicates.
+        if (nodeData.id && this.nodes.has(nodeData.id)) {
+            console.warn(`Node with ID ${nodeData.id} already exists. Ignoring add operation.`);
+            return this.nodes.get(nodeData.id); // Return the existing node.
+        }
+
         const node = {
             id: nodeData.id || this.generateNodeId(),
             label: nodeData.label || nodeData.name || 'Unnamed Node',
@@ -207,70 +213,6 @@ class GraphModel {
         return true;
     }
 
-    // Load data from Ollama response
-    loadFromOllamaResponse(ollamaData) {
-        console.log('Loading graph from Ollama response');
-        console.log(ollamaData);
-
-        this.saveState(); // Save state before modification
-
-        this.metadata.topic = ollamaData.topic.name;
-        this.metadata.source = 'ollama';
-        this.metadata.createdAt = new Date().toISOString();
-
-        // Add nodes from concepts
-        const nodeMap = new Map();
-
-        var rootNode_id = this.NodeNameToID.get(ollamaData.topic.name);
-        
-        var rootNode = this.getNode(rootNode_id);
-
-        if (!rootNode) {
-            rootNode = this.addNode({
-                label: ollamaData.topic.name,
-                type: ollamaData.topic.type || 'Concept',
-                properties: {
-                    category: ollamaData.topic.category,
-                    why: ollamaData.topic.why,
-                    relation_to_topic: ollamaData.topic.relation_to_topic
-                },
-            });
-            this.NodeNameToID.set(ollamaData.topic.name, rootNode.id);
-            console.log("node", rootNode.id);
-            nodeMap.set(ollamaData.topic.name, rootNode.id);
-        }
-
-        ollamaData.concepts.forEach(concept => {
-
-            var node_id = this.NodeNameToID.get(concept.name);
-            var node = this.getNode(node_id);
-
-            if (!node) {
-                node = this.addNode({
-                    label: concept.name,
-                    type: concept.type || 'Concept',
-                    properties: {
-                        category: concept.category,
-                        why: concept.why,
-                        relation_to_topic: concept.relation_to_topic
-                    },
-                });
-                this.NodeNameToID.set(concept.name, node.id);
-                console.log("node", node.id);
-                nodeMap.set(concept.name, node.id);
-            }
-          
-            this.addEdge({
-                source: rootNode.id,
-                target: node.id,
-                label: concept.relation_to_topic,
-                weight: concept.confidence
-            });
-        });
-
-        this.updateLastModified();
-        this.emit(this.eventTypes.GRAPH_LOADED, { source: 'ollama', data: ollamaData });
-    }
 
     edgeExists(sourceId, targetId) {
         for (const edge of this.edges.values()) {
@@ -379,9 +321,17 @@ class GraphModel {
         this.saveState(); // Save state before import
         
         // Import nodes
+        let maxNodeId = 0;
         data.nodes.forEach(nodeData => {
             this.addNode(nodeData);
+            if (nodeData.id && nodeData.id.startsWith('node_')) {
+                const num = parseInt(nodeData.id.substring(5), 10);
+                if (!isNaN(num) && num > maxNodeId) {
+                    maxNodeId = num;
+                }
+            }
         });
+        this.nodeIdCounter = Math.max(this.nodeIdCounter, maxNodeId);
         
         // Import edges
         data.edges.forEach(edgeData => {
@@ -390,168 +340,5 @@ class GraphModel {
         
         this.metadata = { ...data.metadata };
         this.emit(this.eventTypes.GRAPH_LOADED, { source: 'import', data });
-    }
-
-    // LocalStorage persistence methods
-    saveToLocalStorage(key = 'argus_graph_model') {
-        try {
-            const data = this.export();
-            // Add additional persistence metadata
-            const persistenceData = {
-                ...data,
-                version: '1.0',
-                savedAt: new Date().toISOString(),
-                nodeIdCounter: this.nodeIdCounter,
-                edgeIdCounter: this.edgeIdCounter
-            };
-            
-            localStorage.setItem(key, JSON.stringify(persistenceData));
-            this.emit(this.eventTypes.METADATA_UPDATED, { 
-                metadata: { ...this.metadata, lastSaved: persistenceData.savedAt } 
-            });
-            
-            console.log('Graph saved to localStorage:', key);
-            return true;
-        } catch (error) {
-            console.error('Failed to save graph to localStorage:', error);
-            return false;
-        }
-    }
-
-    loadFromLocalStorage(key = 'argus_graph_model') {
-        try {
-            const storedData = localStorage.getItem(key);
-            if (!storedData) {
-                console.log('No saved graph found in localStorage');
-                return false;
-            }
-
-            const persistenceData = JSON.parse(storedData);
-            
-            // Validate data structure
-            if (!persistenceData.nodes || !persistenceData.edges || !persistenceData.metadata) {
-                console.warn('Invalid graph data structure in localStorage');
-                return false;
-            }
-
-            // Restore ID counters to prevent ID conflicts
-            this.nodeIdCounter = persistenceData.nodeIdCounter || 0;
-            this.edgeIdCounter = persistenceData.edgeIdCounter || 0;
-
-            // Import the data
-            this.import({
-                nodes: persistenceData.nodes,
-                edges: persistenceData.edges,
-                metadata: {
-                    ...persistenceData.metadata,
-                    lastLoaded: new Date().toISOString()
-                }
-            });
-
-            console.log('Graph loaded from localStorage:', key);
-            return true;
-        } catch (error) {
-            console.error('Failed to load graph from localStorage:', error);
-            return false;
-        }
-    }
-
-    // Auto-save functionality
-    enableAutoSave(interval = 30000, key = 'argus_graph_model') { // Default: 30 seconds
-        if (this.autoSaveInterval) {
-            clearInterval(this.autoSaveInterval);
-        }
-
-        this.autoSaveKey = key;
-        this.autoSaveInterval = setInterval(() => {
-            if (this.hasUnsavedChanges()) {
-                this.saveToLocalStorage(key);
-            }
-        }, interval);
-
-        // Also save on significant events
-        const autoSaveEvents = [
-            this.eventTypes.NODE_ADDED,
-            this.eventTypes.NODE_REMOVED,
-            this.eventTypes.NODE_UPDATED,
-            this.eventTypes.EDGE_ADDED,
-            this.eventTypes.EDGE_REMOVED,
-            this.eventTypes.GRAPH_LOADED,
-            this.eventTypes.GRAPH_CLEARED
-        ];
-
-        autoSaveEvents.forEach(eventType => {
-            this.addEventListener(eventType, () => {
-                // Debounce auto-save to prevent excessive saves
-                clearTimeout(this.autoSaveTimeout);
-                this.autoSaveTimeout = setTimeout(() => {
-                    this.saveToLocalStorage(key);
-                }, 1000); // Wait 1 second after last change
-            });
-        });
-
-        console.log('Auto-save enabled with interval:', interval);
-    }
-
-    disableAutoSave() {
-        if (this.autoSaveInterval) {
-            clearInterval(this.autoSaveInterval);
-            this.autoSaveInterval = null;
-        }
-        if (this.autoSaveTimeout) {
-            clearTimeout(this.autoSaveTimeout);
-            this.autoSaveTimeout = null;
-        }
-        console.log('Auto-save disabled');
-    }
-
-    hasUnsavedChanges() {
-        // Simple check: compare current lastModified with last saved time
-        try {
-            const stored = localStorage.getItem(this.autoSaveKey || 'argus_graph_model');
-            if (!stored) return true;
-            
-            const storedData = JSON.parse(stored);
-            return this.metadata.lastModified !== storedData.metadata?.lastModified;
-        } catch {
-            return true;
-        }
-    }
-
-    // Clear localStorage data
-    clearLocalStorage(key = 'argus_graph_model') {
-        try {
-            localStorage.removeItem(key);
-            console.log('Cleared localStorage:', key);
-            return true;
-        } catch (error) {
-            console.error('Failed to clear localStorage:', error);
-            return false;
-        }
-    }
-
-    // Get available saved graphs (if using multiple keys)
-    getAvailableSavedGraphs() {
-        const savedGraphs = [];
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith('argus_graph_model')) {
-                try {
-                    const data = JSON.parse(localStorage.getItem(key));
-                    if (data.metadata && data.nodes) {
-                        savedGraphs.push({
-                            key,
-                            topic: data.metadata.topic,
-                            savedAt: data.savedAt,
-                            nodeCount: data.nodes.length,
-                            edgeCount: data.edges.length
-                        });
-                    }
-                } catch (error) {
-                    console.warn(`Invalid graph data in localStorage key: ${key}`);
-                }
-            }
-        }
-        return savedGraphs.sort((a, b) => new Date(b.savedAt) - new Date(a.savedAt));
     }
 }

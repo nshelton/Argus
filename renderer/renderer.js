@@ -22,9 +22,6 @@ class ThreeScene {
         // Try to load graph from backend on startup
         this.loadGraphFromBackend()
 
-        // Enable auto-save (saves every 30 seconds and on changes)
-        this.graphModel.enableAutoSave(30000);
-
         // Initialize stats
         this.stats = new Stats();
         this.setupStats();

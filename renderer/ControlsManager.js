@@ -79,9 +79,12 @@ class ControlsManager {
             try {
                 // Send query to backend instead of using local query
                 const { ipcRenderer } = require('electron');
-                const graphData = await ipcRenderer.invoke('process-query', inputValue);
-
-               this.model.importFromICP(graphData);
+                const backendResponse = await ipcRenderer.invoke('process-query', inputValue);
+                if (backendResponse.success) {
+               this.model.importFromICP(backendResponse.data);
+            } else {
+                console.error('Error processing query with backend:', backendResponse.error);
+            }
             } catch (error) {
                 console.error('Error processing query with backend:', error);
             } finally {

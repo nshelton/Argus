@@ -5,14 +5,31 @@ const fs = require('fs');
 let mainWindow;
 
 function createWindow() {
-  mainWindow = new BrowserWindow({
+  // Try to restore previous window state
+  let windowOptions = {
     width: 800,
     height: 600,
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false
     }
-  });
+  };
+
+  try {
+    const windowStatePath = path.join(__dirname, '.window-state.json');
+    if (fs.existsSync(windowStatePath)) {
+      const savedState = JSON.parse(fs.readFileSync(windowStatePath, 'utf8'));
+      windowOptions.x = savedState.x;
+      windowOptions.y = savedState.y;
+      windowOptions.width = savedState.width;
+      windowOptions.height = savedState.height;
+      console.log('Restored window position:', savedState);
+    }
+  } catch (error) {
+    console.log('Could not restore window state:', error.message);
+  }
+
+  mainWindow = new BrowserWindow(windowOptions);
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   
@@ -31,6 +48,18 @@ function createWindow() {
     const mainWatcher = chokidar.watch(__filename, {persistent: true});
     mainWatcher.on('change', () => {
       console.log('Main process file changed, restarting app...');
+      
+      // Save current window position and size
+      const bounds = mainWindow.getBounds();
+      const fs = require('fs');
+      const windowState = {
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height
+      };
+      fs.writeFileSync(path.join(__dirname, '.window-state.json'), JSON.stringify(windowState));
+      
       app.relaunch();
       app.exit();
     });
@@ -68,20 +97,8 @@ app.whenReady().then(() => {
     ipcMain.handle('process-query', async (event, query) => {
         console.log('Backend: process-query-query called with:', query);
         
-        // Return a simple graph based on the query
-        const queryGraph = {
-            nodes: [
-                { id: `query_root`, label: query, type: 'Topic' },
-                { id: `concept_1`, label: `${query} Related 1`, type: 'Concept' },
-                { id: `concept_2`, label: `${query} Related 2`, type: 'Concept' }
-            ],
-            edges: [
-                { source: 'query_root', target: 'concept_1', label: 'connects' },
-                { source: 'query_root', target: 'concept_2', label: 'connects' }
-            ]
-        };
-        
-        return queryGraph;
+
+        return handleQueryICP(query);
     });
 
     createWindow();
@@ -98,3 +115,28 @@ app.on('activate', () => {
     createWindow();
   }
 });
+
+
+function handleQueryICP(query) {
+    console.log('Handling query ICP:', query);
+
+            // Return a simple graph based on the query
+            const queryGraph = {
+              nodes: [
+                  { id: `${query}query_root`, label: query, type: 'Topic' },
+                  { id: `${query}concept_1`, label: `${query} Related 1`, type: 'Concept' },
+                  { id: `${query}concept_2`, label: `${query} Related 2`, type: 'Concept' }
+              ],
+              edges: [
+                  { source: `${query}query_root`, target: `${query}concept_1`, label: 'connects' },
+                  { source: `${query}query_root`, target: `${query}concept_2`, label: 'connects' }
+              ]
+          };
+        
+         const response = {
+            success: true,
+            data: queryGraph
+         }
+
+    return response;
+}
