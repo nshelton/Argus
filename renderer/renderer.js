@@ -30,7 +30,7 @@ class ThreeScene {
         this.forceLayout = new ForceDirectedLayout(this.scene, this.camera, this.renderer, this.graphModel);
 
         // Initialize controls manager
-        this.controlsManager = new ControlsManager(this.forceLayout, this.graphModel, 'debug-panel');
+        this.controlsManager = new ControlsManager(this.forceLayout, this.graphModel, 'debug-panel', this.logger);
 
         this.init();
         this.setupControls();

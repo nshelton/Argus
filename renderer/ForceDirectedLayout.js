@@ -176,19 +176,11 @@ class ForceDirectedLayout {
                 this.is2DMode ? 0 : (Math.random() - 0.5) * 10
             );
 
-            // Update model with the initial position
-            this.graphModel.updateNode(modelNode.id, {
-                position: {
-                    x: nodeObject.position.x,
-                    y: nodeObject.position.y,
-                    z: nodeObject.position.z
-                }
-            });
         }
 
         // Create text label
         const textMesh = new Text();
-        textMesh.text = modelNode.label;
+        textMesh.text = modelNode.label + "\n" + modelNode.id;
         textMesh.fontSize = 0.5;
         textMesh.color = nodeColor;
         textMesh.anchorX = 'center';
@@ -408,15 +400,6 @@ class ForceDirectedLayout {
                 // Update visual position
                 this.draggedNode.object.position.copy(this.dragIntersection);
                 
-                // Update model position
-                this.graphModel.updateNode(this.draggedNode.id, {
-                    position: {
-                        x: this.dragIntersection.x,
-                        y: this.dragIntersection.y,
-                        z: this.dragIntersection.z
-                    }
-                });
-
                 // Reset physics
                 this.draggedNode.velocity.set(0, 0, 0);
                 this.draggedNode.force.set(0, 0, 0);
@@ -548,15 +531,6 @@ class ForceDirectedLayout {
                 visualNode.velocity.z = 0;
                 visualNode.force.z = 0;
             }
-
-            // Update model position
-            this.graphModel.updateNode(visualNode.id, {
-                position: {
-                    x: visualNode.object.position.x,
-                    y: visualNode.object.position.y,
-                    z: visualNode.object.position.z
-                }
-            });
         });
 
         // Update edge line positions

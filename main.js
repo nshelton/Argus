@@ -2,8 +2,30 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-let mainWindow;
 
+// --- Embedding config & cache ---
+const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
+const OLLAMA_EMBED_MODEL = process.env.OLLAMA_EMBED_MODEL || 'nomic-embed-text'; // or 'e5-small'
+const EMBEDDING_CACHE_PATH = path.join(__dirname, '.embeddings-cache.json');
+
+let embeddingCache = {};
+try {
+  if (fs.existsSync(EMBEDDING_CACHE_PATH)) {
+    embeddingCache = JSON.parse(fs.readFileSync(EMBEDDING_CACHE_PATH, 'utf8')) || {};
+  }
+} catch (e) {
+  console.log('Embedding cache load failed:', e.message);
+}
+
+function saveEmbeddingCache() {
+  try {
+    fs.writeFileSync(EMBEDDING_CACHE_PATH, JSON.stringify(embeddingCache));
+  } catch (e) {
+    console.log('Embedding cache save failed:', e.message);
+  }
+}
+
+let mainWindow;
 function createWindow() {
   // Try to restore previous window state
   let windowOptions = {
@@ -117,26 +139,4 @@ app.on('activate', () => {
 });
 
 
-function handleQueryICP(query) {
-    console.log('Handling query ICP:', query);
-
-            // Return a simple graph based on the query
-            const queryGraph = {
-              nodes: [
-                  { id: `${query}query_root`, label: query, type: 'Topic' },
-                  { id: `${query}concept_1`, label: `${query} Related 1`, type: 'Concept' },
-                  { id: `${query}concept_2`, label: `${query} Related 2`, type: 'Concept' }
-              ],
-              edges: [
-                  { source: `${query}query_root`, target: `${query}concept_1`, label: 'connects' },
-                  { source: `${query}query_root`, target: `${query}concept_2`, label: 'connects' }
-              ]
-          };
-        
-         const response = {
-            success: true,
-            data: queryGraph
-         }
-
-    return response;
-}
+ 

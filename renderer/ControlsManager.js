@@ -1,7 +1,8 @@
 class ControlsManager {
-    constructor(forceLayout, model, containerId) {
+    constructor(forceLayout, model, containerId, logger) {
         this.forceLayout = forceLayout;
         this.model = model;
+        this.logger = logger;
         this.container = document.getElementById(containerId);
         this.controls = new Map();
         this.queryInputSection = null;
@@ -76,15 +77,26 @@ class ControlsManager {
             const inputValue = input.value.trim();
             if (!inputValue) return;
 
+            this.logger.info(`Submitting query: ${inputValue}`);
+
             try {
-                // Send query to backend instead of using local query
-                const { ipcRenderer } = require('electron');
-                const backendResponse = await ipcRenderer.invoke('process-query', inputValue);
-                if (backendResponse.success) {
-               this.model.importFromICP(backendResponse.data);
-            } else {
-                console.error('Error processing query with backend:', backendResponse.error);
-            }
+                fetch(`http://127.0.0.1:5050/api/data?value=${encodeURIComponent(inputValue)}`, {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                })
+                .then(res => res.json())
+                .then(({ success, data }) => {
+                  if (success) {
+                    this.logger.info(`Received data: ${data}`);
+                    this.model.import(data);
+                  } else {
+                    this.logger.info(`error receiving data`);
+
+                  }
+                });
+
             } catch (error) {
                 console.error('Error processing query with backend:', error);
             } finally {

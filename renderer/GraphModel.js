@@ -25,8 +25,8 @@ class GraphModel {
         
         // Configuration
         this.autoGenerateEdges = true;
-        this.maxNodes = options.maxNodes || 100;
-        this.maxEdges = options.maxEdges || 200;
+        this.maxNodes = options.maxNodes || 1000;
+        this.maxEdges = options.maxEdges || 2000;
         
         this.initializeEventTypes();
     }
@@ -82,6 +82,12 @@ class GraphModel {
             throw new Error(`Maximum number of nodes (${this.maxNodes}) reached`);
         }
 
+        // Check if nodeData exists and has an id
+        if (!nodeData || !nodeData.id) {
+            console.error('Cannot add node: missing node data or node ID');
+            return null;
+        }
+
         // If a node ID is provided, check for duplicates.
         if (nodeData.id && this.nodes.has(nodeData.id)) {
             console.warn(`Node with ID ${nodeData.id} already exists. Ignoring add operation.`);
@@ -92,7 +98,6 @@ class GraphModel {
             id: nodeData.id || this.generateNodeId(),
             label: nodeData.label || nodeData.name || 'Unnamed Node',
             type: nodeData.type || 'Concept',
-            position: nodeData.position || { x: 0, y: 0, z: 0 },
             properties: nodeData.properties || {},
             metadata: {
                 source: nodeData.source || 'manual',
@@ -308,14 +313,6 @@ class GraphModel {
         };
     }
 
-    importFromICP(data) {
-     
-       console.log('Importing graph from ICP:', data);
-        // this.saveState(); // Save state before import
-        // this.clear();
-        this.import(data);
-    }
-
     // Import data
     import(data) {
         this.saveState(); // Save state before import
@@ -324,11 +321,12 @@ class GraphModel {
         let maxNodeId = 0;
         data.nodes.forEach(nodeData => {
             this.addNode(nodeData);
-            if (nodeData.id && nodeData.id.startsWith('node_')) {
+            if (nodeData.id) {
                 const num = parseInt(nodeData.id.substring(5), 10);
                 if (!isNaN(num) && num > maxNodeId) {
                     maxNodeId = num;
                 }
+                
             }
         });
         this.nodeIdCounter = Math.max(this.nodeIdCounter, maxNodeId);
@@ -339,6 +337,6 @@ class GraphModel {
         });
         
         this.metadata = { ...data.metadata };
-        this.emit(this.eventTypes.GRAPH_LOADED, { source: 'import', data });
+        // this.emit(this.eventTypes.GRAPH_LOADED, { source: 'import', data });
     }
 }
